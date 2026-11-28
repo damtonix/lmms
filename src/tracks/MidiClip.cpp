@@ -145,6 +145,25 @@ void MidiClip::shiftContent(int delta)
 
 
 
+void MidiClip::trimToLoop()
+{
+	if (!isLooped()) { return; }
+	bool removed = false;
+	instrumentTrack()->lock();
+	for (auto it = m_notes.begin(); it != m_notes.end();)
+	{
+		if ((*it)->pos() >= m_loopLength) { delete *it; it = m_notes.erase(it); removed = true; }
+		else { ++it; }
+	}
+	instrumentTrack()->unlock();
+	if (!removed) { return; }
+	checkType();
+	emit dataChanged();
+}
+
+
+
+
 TimePos MidiClip::noteRangeEnd() const
 {
 	return isLooped() ? TimePos(m_loopLength) : TimePos(length() - startTimeOffset());
@@ -161,7 +180,8 @@ void MidiClip::updateLength()
 		tick_t maxEnd = 0;
 		for (const auto& note : m_notes)
 		{
-			if (note->length() > 0) { maxEnd = std::max<tick_t>(maxEnd, note->endPos()); }
+			// only notes starting beyond the loop grow it; notes reaching over the end just ring out
+			if (note->length() > 0) { maxEnd = std::max<tick_t>(maxEnd, note->pos() + 1); }
 		}
 		if (maxEnd > m_loopLength)
 		{

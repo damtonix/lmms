@@ -66,6 +66,8 @@ public:
 	bool isLooped() const { return m_loopLength > 0; }
 	//! Move all notes by @p delta ticks
 	void shiftContent(int delta);
+	//! Custom: drop notes that start at or after the loop end (after the loop was shortened)
+	void trimToLoop();
 	//! End of the editable note range (note time): the loop length if looped, else the clip end
 	TimePos noteRangeEnd() const;
 	// ------------------------------------------------

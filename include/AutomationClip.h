@@ -58,6 +58,8 @@ public:
 	bool isLooped() const { return m_loopLength > 0; }
 	//! Move all automation points by @p delta ticks
 	void shiftContent(int delta);
+	//! Custom: drop nodes after the loop end (after the loop was shortened), keeping the value at the end
+	void trimToLoop();
 	//! End of the editable range: the loop length if looped, else the clip end
 	TimePos editRangeEnd() const;
 	//! Position inside the original part for a position relative to the clip content

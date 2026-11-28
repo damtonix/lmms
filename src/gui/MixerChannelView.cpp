@@ -250,7 +250,12 @@ void MixerChannelView::paintEvent(QPaintEvent*)
 		{
 			const QColor groupColor = group->color().value_or(QColor(143, 166, 192));
 			if (isGroup) { painter.fillRect(2, 2, width - 4, 5, groupColor); }   // bar on top: the group bus itself
-			else { painter.fillRect(2, 2, 4, height - 4, groupColor); }          // stripe on the left: member
+			else
+			{	// member: thin, slightly muted stripe on the left, so the group bus stands out
+				QColor memberColor = groupColor;
+				memberColor.setAlpha(170);
+				painter.fillRect(2, 2, 2, height - 4, memberColor);
+			}
 		}
 		if (channel->m_frozen)
 		{
@@ -267,7 +272,9 @@ void MixerChannelView::paintEvent(QPaintEvent*)
 	{
 		// independent channel sending back into a group bus: dashed stripe in the group color
 		const QColor groupColor = group->color().value_or(QColor(143, 166, 192));
-		for (int y = 2; y < height - 2; y += 8) { painter.fillRect(2, y, 4, std::min(5, height - 2 - y), groupColor); }
+		QColor returnColor = groupColor;
+		returnColor.setAlpha(170);
+		for (int y = 2; y < height - 2; y += 8) { painter.fillRect(2, y, 2, std::min(5, height - 2 - y), returnColor); }
 	}
 }
 

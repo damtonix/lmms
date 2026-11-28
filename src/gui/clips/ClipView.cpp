@@ -833,6 +833,10 @@ void ClipView::mouseMoveEvent( QMouseEvent * me )
 			{
 				applyGroupResize(m_clip->length() - m_resizeGroup.front().initialLength, false);
 			}
+			if (!((midiClip || autoClip) && !fixedClips() && (me->modifiers() & Qt::ShiftModifier) && !unquantizedModHeld(me)))
+			{
+				shrinkGroupLoops();
+			}
 		}
 		else
 		{
@@ -944,15 +948,36 @@ void ClipView::setupResizeGroup(bool wholeSelection)
 		Clip* clip = view->m_clip;
 		if (view != this || wholeSelection) { clip->addJournalCheckPoint(); }
 		tick_t loopOriginal = 0;
+		bool looped = false;
 		if (auto midiClip = dynamic_cast<MidiClip*>(clip))
 		{
-			loopOriginal = midiClip->loopLength() > 0 ? midiClip->loopLength() : clip->length() - clip->startTimeOffset();
+			looped = midiClip->isLooped();
+			loopOriginal = looped ? midiClip->loopLength() : clip->length() - clip->startTimeOffset();
 		}
 		else if (auto autoClip = dynamic_cast<AutomationClip*>(clip))
 		{
-			loopOriginal = autoClip->loopLength() > 0 ? autoClip->loopLength() : clip->length() - clip->startTimeOffset();
+			looped = autoClip->isLooped();
+			loopOriginal = looped ? autoClip->loopLength() : clip->length() - clip->startTimeOffset();
 		}
-		m_resizeGroup.push_back({clip, clip->length(), std::max<tick_t>(0, loopOriginal)});
+		m_resizeGroup.push_back({clip, clip->length(), std::max<tick_t>(0, loopOriginal), looped});
+	}
+}
+
+
+
+
+//! Custom: a normal (non-Shift) resize that cuts into the original part of a loop shortens the loop to what
+//! stays visible, so a later Shift-drag repeats the shorter part. Dragging back out restores the original loop.
+void ClipView::shrinkGroupLoops()
+{
+	for (const auto& entry : m_resizeGroup)
+	{
+		if (!entry.looped || entry.loopOriginal <= 0) { continue; }
+		Clip* clip = entry.clip;
+		const tick_t visible = std::max<tick_t>(1, clip->length() - clip->startTimeOffset());
+		const tick_t loopLength = std::min<tick_t>(entry.loopOriginal, visible);
+		if (auto midiClip = dynamic_cast<MidiClip*>(clip)) { midiClip->setLoopLength(loopLength); }
+		else if (auto autoClip = dynamic_cast<AutomationClip*>(clip)) { autoClip->setLoopLength(loopLength); }
 	}
 }
 
@@ -1038,6 +1063,25 @@ void ClipView::mouseReleaseEvent( QMouseEvent * me )
 			{
 				autoClip->shiftContent(offset);
 				autoClip->setStartTimeOffset(0);
+			}
+		}
+		// Custom: a loop shortened without Shift drops the content behind its new end,
+		// so the shorter part stays the repeating unit (not for linked clips: their content is shared)
+		if (m_action == Action::Resize)
+		{
+			for (const auto& entry : m_resizeGroup)
+			{
+				if (!entry.looped || entry.clip->isLinked()) { continue; }
+				if (auto midiClip = dynamic_cast<MidiClip*>(entry.clip);
+					midiClip && midiClip->isLooped() && midiClip->loopLength() < entry.loopOriginal)
+				{
+					midiClip->trimToLoop();
+				}
+				else if (auto autoClip = dynamic_cast<AutomationClip*>(entry.clip);
+					autoClip && autoClip->isLooped() && autoClip->loopLength() < entry.loopOriginal)
+				{
+					autoClip->trimToLoop();
+				}
 			}
 		}
 		// TODO: Fix m_clip->setJournalling() consistency

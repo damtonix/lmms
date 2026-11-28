@@ -226,6 +226,29 @@ void AutomationClip::shiftContent(int delta)
 
 
 
+void AutomationClip::trimToLoop()
+{
+	if (!isLooped()) { return; }
+	{
+		QMutexLocker m(&m_clipMutex);
+		if (m_timeMap.isEmpty() || m_timeMap.lastKey() <= m_loopLength) { return; }
+	}
+	const float endValue = valueAt(TimePos(m_loopLength));
+	{
+		QMutexLocker m(&m_clipMutex);
+		while (!m_timeMap.isEmpty() && m_timeMap.lastKey() > m_loopLength) { m_timeMap.remove(m_timeMap.lastKey()); }
+		if (!m_timeMap.contains(m_loopLength))
+		{
+			m_timeMap[m_loopLength] = AutomationNode(this, endValue, TimePos(m_loopLength));
+		}
+		generateTangents();
+	}
+	emit dataChanged();
+}
+
+
+
+
 TimePos AutomationClip::editRangeEnd() const
 {
 	return isLooped() ? TimePos(m_loopLength) : TimePos(length() - startTimeOffset());

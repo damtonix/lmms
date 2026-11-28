@@ -182,9 +182,11 @@ protected:
 		Clip* clip;
 		TimePos initialLength;
 		tick_t loopOriginal; //!< length of the part that loops (MIDI/automation), 0 = not loopable
+		bool looped = false; //!< the clip already had a loop when the drag started
 	};
 	std::vector<ResizeEntry> m_resizeGroup;
 	void setupResizeGroup(bool wholeSelection);
+	void shrinkGroupLoops();
 	void applyGroupResize(tick_t delta, bool loop);
 
 	bool m_marker = false;
