@@ -152,7 +152,11 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	connect(m_fader, &Fader::peakChanged, m_peakIndicator, &PeakIndicator::updatePeak);
 
 	// Custom: CPU load of this channel's effect chain
-	m_cpuMeter = new CpuMeter([this] { return this->mixerChannel()->m_cpuTime.take(); },
+	// (a removed channel view lives on until deleteLater: it must not touch the mixer any more)
+	m_cpuMeter = new CpuMeter([this]() -> std::int64_t {
+			if (isHidden() || m_channelIndex < 0 || m_channelIndex >= Engine::mixer()->numChannels()) { return 0; }
+			return this->mixerChannel()->m_cpuTime.take();
+		},
 		tr("effects of this mixer channel"), this);
 	m_cpuMeter->setFixedHeight(14);
 

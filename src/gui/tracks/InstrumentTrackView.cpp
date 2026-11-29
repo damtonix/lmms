@@ -33,6 +33,7 @@
 #include <QMdiArea>
 #include <QMdiSubWindow>
 #include <QMenu>
+#include <QPointer>
 #include <QSpacerItem>
 #include <QVBoxLayout>
 
@@ -142,7 +143,10 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 	m_activityIndicator->show();
 
 	// Custom: CPU load of this track (instrument + track effects)
-	m_cpuMeter = new CpuMeter([_it] { return _it->cpuTime().take(); },
+	// (QPointer: the view is deleted later than its track)
+	m_cpuMeter = new CpuMeter([track = QPointer<InstrumentTrack>(_it)]() -> std::int64_t {
+			return track ? track->cpuTime().take() : 0;
+		},
 		tr("instrument and effects of this track"), getTrackSettingsWidget());
 	if (ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt())
 	{
