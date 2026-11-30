@@ -28,9 +28,9 @@
 #include <QApplication>
 #include <QFont>
 
-constexpr int DEFAULT_FONT_SIZE = 12;
-constexpr int SMALL_FONT_SIZE = 10;
-constexpr int LARGE_FONT_SIZE = 14;
+constexpr int DEFAULT_FONT_SIZE = 11;
+constexpr int SMALL_FONT_SIZE = 9;
+constexpr int LARGE_FONT_SIZE = 13;
 
 namespace lmms::gui
 {

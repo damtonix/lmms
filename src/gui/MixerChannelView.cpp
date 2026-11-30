@@ -108,7 +108,7 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 
 	m_renameLineEdit = new QLineEdit{mixerName, nullptr};
 	m_renameLineEdit->setFixedWidth(65);
-	m_renameLineEdit->setFont(adjustedToPixelSize(font(), 12));
+	m_renameLineEdit->setFont(adjustedToPixelSize(font(), 11));
 	m_renameLineEdit->setReadOnly(true);
 	m_renameLineEdit->installEventFilter(this);
 
@@ -164,7 +164,7 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	m_effectRackView->setFixedWidth(EffectRackView::DEFAULT_WIDTH);
 
 	auto mainLayout = new QVBoxLayout{this};
-	mainLayout->setContentsMargins(4, 4, 4, 4);
+	mainLayout->setContentsMargins(2, 3, 2, 3);
 	mainLayout->setSpacing(2);
 
 	mainLayout->addWidget(m_receiveArrowOrSendButton, 0, Qt::AlignHCenter);
