@@ -990,13 +990,8 @@ void Song::createNewProject()
 		return;
 	}
 
-	defaultTemplate = ConfigManager::inst()->factoryProjectsDir()
-						+ "templates/default.mpt";
-	if( QFile::exists( defaultTemplate ) )
-	{
-		createNewProjectFromTemplate( defaultTemplate );
-		return;
-	}
+	// Custom: no factory template, a new project starts completely empty
+	// (a user template default.mpt is still used)
 
 	m_loadingProject = true;
 
@@ -1007,16 +1002,6 @@ void Song::createNewProject()
 	m_oldFileName = "";
 	setProjectFileName("");
 
-	auto tripleOscTrack = Track::create(Track::Type::Instrument, this);
-	dynamic_cast<InstrumentTrack*>(tripleOscTrack)->loadInstrument("tripleoscillator");
-
-	auto kickerTrack = Track::create(Track::Type::Instrument, Engine::patternStore());
-	dynamic_cast<InstrumentTrack*>(kickerTrack)->loadInstrument("kicker");
-
-	Track::create( Track::Type::Sample, this );
-	Track::create( Track::Type::Pattern, this );
-	Track::create( Track::Type::Automation, this );
-
 	m_tempoModel.setInitValue( DefaultTempo );
 	m_timeSigModel.reset();
 	m_masterVolumeModel.setInitValue( 100 );
@@ -1026,7 +1011,7 @@ void Song::createNewProject()
 
 	m_loadingProject = false;
 	updateLength();
-	Engine::patternStore()->updateAfterTrackAdd();
+	// (no automatic pattern track: the project stays empty)
 
 	Engine::projectJournal()->setJournalling( true );
 
