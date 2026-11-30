@@ -79,7 +79,7 @@ StemExportDialog::StemExportDialog(QWidget* parent)
 
 	auto form = new QFormLayout;
 	m_mode = new QComboBox(this);
-	m_mode->addItems({tr("Pro Gruppe (Spuren ohne Gruppe einzeln)"), tr("Jede Spur einzeln")});
+	m_mode->addItems({tr("Jede Spur einzeln"), tr("Pro Gruppe (Spuren ohne Gruppe einzeln)")});
 	form->addRow(tr("Aufteilung:"), m_mode);
 	layout->addLayout(form);
 
@@ -100,16 +100,15 @@ StemExportDialog::StemExportDialog(QWidget* parent)
 		for (int i = 0; i < m_list->count(); ++i) { m_list->item(i)->setCheckState(Qt::Unchecked); }
 	});
 
-	// target folder: <project folder>/<project> Stems
+	// target folder: <project folder>/Stems (like Bounces), unsaved project: <samples>/Stems
 	const auto song = Engine::getSong();
 	const QString projectFile = song->projectFileName();
 	const QString projectName = projectFile.isEmpty() ? tr("Projekt") : QFileInfo(projectFile).completeBaseName();
-	QString baseDir = projectFile.isEmpty() ? ConfigManager::inst()->value("app", "quickexportdir")
+	const QString baseDir = projectFile.isEmpty() ? ConfigManager::inst()->userSamplesDir()
 		: QFileInfo(projectFile).absolutePath();
-	if (baseDir.isEmpty() || !QFileInfo(baseDir).isDir()) { baseDir = ConfigManager::inst()->userSamplesDir(); }
 
 	auto dirRow = new QHBoxLayout;
-	m_dir = new QLineEdit(QDir(baseDir).filePath(projectName + " Stems"), this);
+	m_dir = new QLineEdit(QDir(baseDir).filePath("Stems"), this);
 	auto browse = new QPushButton(tr("..."), this);
 	browse->setFixedWidth(32);
 	dirRow->addWidget(m_dir, 1);
@@ -146,7 +145,7 @@ void StemExportDialog::rebuildList()
 {
 	m_stems.clear();
 	m_list->clear();
-	const bool perGroup = m_mode->currentIndex() == 0;
+	const bool perGroup = m_mode->currentIndex() == 1;
 	const auto tracks = tracksInEditorOrder();
 
 	for (auto track : tracks)

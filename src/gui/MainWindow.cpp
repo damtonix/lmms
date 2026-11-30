@@ -353,7 +353,7 @@ void MainWindow::finalize()
 		keySequence(Qt::CTRL, Qt::SHIFT, Qt::Key_E), &MainWindow::onExportProjectTracks);
 
 	// Custom: one WAV per group / top-level track
-	project_menu->addAction(embed::getIconPixmap("project_export"), tr("Stems exportieren (pro Gruppe)..."),
+	project_menu->addAction(embed::getIconPixmap("project_export"), tr("Stems exportieren..."),
 		this, &MainWindow::exportStems);
 
 	addAction(project_menu, "midi_file", tr("Export &MIDI..."),
