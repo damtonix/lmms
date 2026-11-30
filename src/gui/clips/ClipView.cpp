@@ -398,6 +398,39 @@ DataFile ClipView::createClipDataFiles(
 
 	dataFile.content().appendChild( clipParent );
 
+	// Custom: automation clips on the automation tracks below an instrument travel with its copied clips
+	// (those starting inside a copied clip; pasted only where the owning instrument clip lands on the same track)
+	{
+		std::set<const Clip*> copied;
+		for (const auto& clipView : clipViews) { copied.insert(clipView->m_clip); }
+		std::set<const Clip*> added;
+		QDomElement companions = dataFile.createElement("companions");
+		for (int ownerIndex = 0; ownerIndex < clipViews.size(); ++ownerIndex)
+		{
+			const Clip* owner = clipViews[ownerIndex]->m_clip;
+			Track* ownerTrack = clipViews[ownerIndex]->m_trackView->getTrack();
+			if (ownerTrack->type() != Track::Type::Instrument) { continue; }
+			const TimePos begin = owner->startPosition();
+			const TimePos end = owner->endPosition();
+			for (Track* child : ownerTrack->childTracks())
+			{
+				if (child->type() != Track::Type::Automation) { continue; }
+				for (const Clip* autoClip : child->getClips())
+				{
+					if (copied.count(autoClip) || added.count(autoClip)) { continue; }
+					if (autoClip->startPosition() < begin || autoClip->startPosition() >= end) { continue; }
+					added.insert(autoClip);
+					QDomElement element = dataFile.createElement("companion");
+					element.setAttribute("owner", ownerIndex);
+					element.setAttribute("trackUid", child->uid());
+					const_cast<Clip*>(autoClip)->saveState(dataFile, element);
+					companions.appendChild(element);
+				}
+			}
+		}
+		if (companions.hasChildNodes()) { dataFile.content().appendChild(companions); }
+	}
+
 	// Add extra metadata needed for calculations later
 
 	const auto initialTrackIt = std::ranges::find(tc->tracks(), t);

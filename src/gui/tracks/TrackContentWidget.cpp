@@ -464,6 +464,11 @@ bool TrackContentWidget::pasteSelection( TimePos clipPos, const QMimeData * md, 
 	// Fix offset if it sets the left most Clip to a negative position
 	offset = std::max(offset.getTicks(), -leftmostPos.getTicks());
 
+	// If we land on ourselves, offset by one snap
+	const TimePos selfShift = offset == 0 && initialTrackIndex == currentTrackIndex
+		? TimePos(TimePos::ticksPerBar() * getGUI()->songEditor()->m_editor->getSnapSize()) : TimePos(0);
+	std::vector<Track*> landedOn(clipNodes.length(), nullptr);
+
 	for( int i = 0; i<clipNodes.length(); i++ )
 	{
 		QDomElement outerClipElement = clipNodes.item( i ).toElement();
@@ -472,12 +477,10 @@ bool TrackContentWidget::pasteSelection( TimePos clipPos, const QMimeData * md, 
 		int trackIndex = outerClipElement.attributeNode( "trackIndex" ).value().toInt();
 		int finalTrackIndex = trackIndex + ( currentTrackIndex - initialTrackIndex );
 		Track * t = tracks.at( finalTrackIndex );
+		landedOn[i] = t;
 
 		// The new position is the old position plus the offset.
-		TimePos pos = clipElement.attributeNode( "pos" ).value().toInt() + offset;
-		// If we land on ourselves, offset by one snap
-		TimePos shift = TimePos::ticksPerBar() * getGUI()->songEditor()->m_editor->getSnapSize();
-		if (offset == 0 && initialTrackIndex == currentTrackIndex) { pos += shift; }
+		TimePos pos = clipElement.attributeNode( "pos" ).value().toInt() + offset + selfShift;
 
 		Clip * clip = t->createClip( pos );
 		if (clip == nullptr) { continue; } // e.g. group tracks
@@ -489,6 +492,31 @@ bool TrackContentWidget::pasteSelection( TimePos clipPos, const QMimeData * md, 
 		{
 			clip->selectViewOnCreate( true );
 		}
+	}
+
+	// Custom: automation clips that were below a copied instrument clip go along to its automation tracks,
+	// as long as that clip was pasted onto the same instrument track
+	QDomElement companions = dataFile.content().firstChildElement("companions");
+	for (QDomElement element = companions.firstChildElement("companion"); !element.isNull();
+		element = element.nextSiblingElement("companion"))
+	{
+		const int owner = element.attribute("owner").toInt();
+		if (owner < 0 || owner >= static_cast<int>(landedOn.size()) || landedOn[owner] == nullptr) { continue; }
+		Track* autoTrack = nullptr;
+		for (const auto& track : tracks)
+		{
+			if (track->uid() == element.attribute("trackUid")) { autoTrack = track; break; }
+		}
+		if (autoTrack == nullptr || autoTrack->parentTrack() != landedOn[owner]) { continue; }
+		QDomElement clipElement = element.firstChildElement();
+		const TimePos pos = clipElement.attribute("pos").toInt() + offset + selfShift;
+		autoTrack->addJournalCheckPoint();
+		Clip* clip = autoTrack->createClip(pos);
+		if (clip == nullptr) { continue; }
+		if (!metadata.attribute("linked").toInt()) { clipElement.removeAttribute("link"); }
+		clip->restoreState(clipElement);
+		clip->movePosition(pos);
+		if (wasSelection) { clip->selectViewOnCreate(true); }
 	}
 
 	AutomationClip::resolveAllIDs();
