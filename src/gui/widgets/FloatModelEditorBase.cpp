@@ -25,6 +25,7 @@
  */
 
 #include "FloatModelEditorBase.h"
+#include "AutomationTrack.h"
 
 #include <QApplication>
 #include <QInputDialog>
@@ -198,6 +199,8 @@ void FloatModelEditorBase::dropEvent(QDropEvent * de)
 void FloatModelEditorBase::mousePressEvent(QMouseEvent * me)
 {
 	updateInteractionState(me);
+	// Custom: for the "automate last moved control" button in the instrument track header
+	if (me->button() == Qt::LeftButton && model()) { AutomationTrack::noteTouched(model()); }
 
 	if (isMouseDragAdjustment(me))
 	{
@@ -326,6 +329,7 @@ void FloatModelEditorBase::wheelEvent(QWheelEvent * we)
 	updateInteractionState(we);
 
 	we->accept();
+	if (model()) { AutomationTrack::noteTouched(model()); } // Custom
 	const int deltaY = we->angleDelta().y();
 	float direction = deltaY > 0 ? 1 : -1;
 

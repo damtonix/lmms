@@ -130,7 +130,7 @@ int TrackView::settingsWidgetWidth()
 int TrackView::headerWidth()
 {
 	const bool compact = ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt() == 1;
-	return (compact ? TRACK_OP_WIDTH_COMPACT : TRACK_OP_WIDTH) + settingsWidgetWidth();
+	return (compact ? TRACK_OP_WIDTH_COMPACT : TRACK_OP_WIDTH) + settingsWidgetWidth() + DRAFTS_COLUMN_WIDTH;
 }
 
 void TrackView::setHeaderExtraWidth(int px)
@@ -184,6 +184,7 @@ TrackView::TrackView(Track* track, TrackContainerView* tcv)
 	, m_trackContainerView(tcv)
 	, m_trackOperationsWidget(this)
 	, m_trackSettingsWidget(this)
+	, m_draftsColumn(this)
 	, m_trackContentWidget(this)
 {
 	setAutoFillBackground( true );
@@ -198,6 +199,11 @@ TrackView::TrackView(Track* track, TrackContainerView* tcv)
 	layout->setSpacing( 0 );
 	layout->addWidget( &m_trackOperationsWidget );
 	layout->addWidget( &m_trackSettingsWidget );
+	m_draftsColumn.setFixedWidth(DRAFTS_COLUMN_WIDTH);
+	auto draftsLayout = new QVBoxLayout(&m_draftsColumn);
+	draftsLayout->setContentsMargins(0, 0, 0, 1);
+	draftsLayout->setSpacing(0);
+	layout->addWidget(&m_draftsColumn);
 	layout->addWidget( &m_trackContentWidget, 1 );
 	setFixedHeight( m_track->getHeight() );
 

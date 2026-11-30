@@ -98,6 +98,8 @@ private slots:
 	void handleConfigChange(QString cls, QString attr, QString value);
 	
 	void corruptStateUpdate();
+	//! Custom: create an automation track (below this track) for the control last moved on it
+	void automateLastControl();
 
 private:
 	static QPixmap determinePixmap(InstrumentTrack* instrumentTrack);
@@ -112,6 +114,7 @@ private:
 	Knob * m_panningKnob;
 	FadeButton * m_activityIndicator;
 	class CpuMeter* m_cpuMeter = nullptr; // Custom
+	class QToolButton* m_automateButton = nullptr; // Custom
 
 	QMenu * m_midiMenu;
 

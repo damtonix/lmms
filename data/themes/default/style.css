@@ -1210,3 +1210,25 @@ lmms--gui--LmmsPalette {
 	qproperty-highlight: #262b30;
 	qproperty-highlightedText: #d1d8e4;
 }
+
+/* Custom: "automate last moved control" button in the instrument track header */
+lmms--gui--InstrumentTrackView QToolButton#automateButton {
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-radius: 2px;
+	background: transparent;
+	qproperty-iconSize: 14px 14px;
+}
+
+lmms--gui--InstrumentTrackView QToolButton#automateButton[armed="false"] {
+	background: transparent;
+}
+
+lmms--gui--InstrumentTrackView QToolButton#automateButton[armed="true"] {
+	background: rgba(143, 166, 192, 60);
+}
+
+lmms--gui--InstrumentTrackView QToolButton#automateButton:hover {
+	background: rgba(143, 166, 192, 110);
+}

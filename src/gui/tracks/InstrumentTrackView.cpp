@@ -35,11 +35,18 @@
 #include <QMenu>
 #include <QPointer>
 #include <QSpacerItem>
+#include <QToolButton>
+#include <QToolTip>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include "CpuMeter.h"
 
 #include "AudioEngine.h"
+#include "AutomationTrack.h"
+#include "Song.h"
+#include "TrackContainerView.h"
+#include "embed.h"
 #include "ConfigManager.h"
 #include "Engine.h"
 #include "FadeButton.h"
@@ -158,6 +165,22 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 		m_tlb->setFixedWidth(m_tlb->width() - 32); // make room for the meter
 	}
 
+	// Custom: automation track for the control last moved on this instrument (song editor only)
+	if (!tcv->fixedClips())
+	{
+		m_automateButton = new QToolButton(getTrackSettingsWidget());
+		m_automateButton->setObjectName("automateButton");
+		m_automateButton->setIcon(embed::getIconPixmap("automation", 14, 14));
+		m_automateButton->setIconSize(QSize(14, 14));
+		m_automateButton->setFixedSize(16, 26);
+		m_automateButton->setFocusPolicy(Qt::NoFocus);
+		connect(m_automateButton, &QToolButton::clicked, this, &InstrumentTrackView::automateLastControl);
+		if (!ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt())
+		{
+			m_tlb->setFixedWidth(m_tlb->width() - 16);
+		}
+	}
+
 	auto masterLayout = new QVBoxLayout(getTrackSettingsWidget());
 	masterLayout->setContentsMargins(0, 1, 0, 0);
 	auto layout = new QHBoxLayout();
@@ -171,6 +194,7 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 	layout->addSpacing(2);
 	layout->addWidget(m_volumeKnob);
 	layout->addWidget(m_panningKnob);
+	if (m_automateButton) { layout->addWidget(m_automateButton, 0, Qt::AlignVCenter); }
 	masterLayout->addLayout(layout);
 	masterLayout->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 
@@ -451,8 +475,57 @@ QPixmap InstrumentTrackView::determinePixmap(InstrumentTrack* instrumentTrack)
 	return embed::getIconPixmap("instrument_track");
 }
 
+void InstrumentTrackView::automateLastControl()
+{
+	auto track = model();
+	auto control = AutomationTrack::lastTouched(track);
+	if (control == nullptr)
+	{
+		QToolTip::showText(QCursor::pos(), tr("Bewege zuerst einen Regler dieses Instruments "
+			"(im Instrument-Fenster oder VOL/PAN), dann hier klicken."), m_automateButton);
+		return;
+	}
+	auto tcv = trackContainerView();
+	track->setCollapsed(false);
+
+	// an automation track for this control already exists below the instrument: nothing to create
+	for (auto child : track->childTracks())
+	{
+		if (auto at = dynamic_cast<AutomationTrack*>(child); at && at->target() == control)
+		{
+			QToolTip::showText(QCursor::pos(), tr("\"%1\" hat schon eine Automationsspur.")
+				.arg(control->displayName()), m_automateButton);
+			return;
+		}
+	}
+
+	auto automationTrack = static_cast<AutomationTrack*>(Track::create(Track::Type::Automation, Engine::getSong()));
+	tcv->createTrackView(automationTrack);
+	automationTrack->setTarget(control);
+	automationTrack->setName(control->displayName());
+	tcv->assignTrackToGroup(automationTrack, track->uid());
+	Engine::getSong()->setModified();
+}
+
+
 void InstrumentTrackView::corruptStateUpdate()
 {
+	if (m_automateButton)
+	{
+		const auto control = AutomationTrack::lastTouched(model());
+		const QString tip = control
+			? tr("Automationsspur f\xc3\xbcr \"%1\" anlegen (zuletzt bewegter Regler)").arg(control->displayName())
+			: tr("Automationsspur f\xc3\xbcr den zuletzt bewegten Regler dieses Instruments anlegen");
+		if (m_automateButton->toolTip() != tip) { m_automateButton->setToolTip(tip); }
+		m_automateButton->setEnabled(true);
+		if (m_automateButton->property("armed").toBool() != (control != nullptr))
+		{
+			m_automateButton->setProperty("armed", control != nullptr);
+			m_automateButton->style()->unpolish(m_automateButton);
+			m_automateButton->style()->polish(m_automateButton);
+		}
+	}
+
 	if (model()->audioBusHandle()->isCorrupted())
 	{
 		m_activityIndicator->setState(FadeButton::State::Corrupted);

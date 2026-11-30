@@ -32,6 +32,9 @@
 #include "ProjectJournal.h"
 #include "Engine.h"
 
+#include <map>
+#include <QPointer>
+
 namespace lmms
 {
 
@@ -117,6 +120,29 @@ void AutomationTrack::setTarget(AutomatableModel* model)
 
 
 
+
+namespace
+{
+// instrument track -> control last moved by the user (QPointer: the control may be deleted)
+std::map<const Track*, QPointer<AutomatableModel>>& lastTouchedMap()
+{
+	static std::map<const Track*, QPointer<AutomatableModel>> map;
+	return map;
+}
+}
+
+void AutomationTrack::noteTouched(AutomatableModel* model)
+{
+	if (auto owner = owningTrack(model)) { lastTouchedMap()[owner] = model; }
+}
+
+AutomatableModel* AutomationTrack::lastTouched(const Track* track)
+{
+	const auto it = lastTouchedMap().find(track);
+	if (it == lastTouchedMap().end() || it->second.isNull()) { return nullptr; }
+	// the address may belong to a new track by now: the control must still belong to it
+	return owningTrack(it->second) == track ? it->second.data() : nullptr;
+}
 
 Track* AutomationTrack::owningTrack(const AutomatableModel* model)
 {

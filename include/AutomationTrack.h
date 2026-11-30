@@ -62,6 +62,10 @@ public:
 	void setTarget(AutomatableModel* model);
 	//! The instrument track that owns @p model, or nullptr
 	static Track* owningTrack(const AutomatableModel* model);
+	//! Custom: remember @p model as the control last moved by the user on its instrument track
+	static void noteTouched(AutomatableModel* model);
+	//! Custom: the control last moved by the user that belongs to @p track, or nullptr
+	static AutomatableModel* lastTouched(const Track* track);
 
 signals:
 	void targetChanged();

@@ -72,6 +72,7 @@
 #include "ProjectFilesDialog.h"
 #include "SnapshotDialog.h"
 #include "StemExportDialog.h"
+#include "CpuTopDialog.h"
 #include "ProjectNotes.h"
 #include "ProjectRenderer.h"
 #include "RenderManager.h"
@@ -1118,6 +1119,10 @@ void MainWindow::updateViewMenu()
 			      tr( "Project Notes" ) + "\tCtrl+7",
 			      this, SLOT(toggleProjectNotesWin())
 		);
+
+	// Custom: tracks sorted by CPU load
+	m_viewMenu->addAction(embed::getIconPixmap("analysis"), tr("CPU-Spitzenreiter..."),
+		this, [this] { CpuTopDialog::showDialog(this); });
 
 	m_viewMenu->addSeparator();
 	

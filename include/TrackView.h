@@ -57,6 +57,8 @@ const int TRACK_OP_WIDTH = 78;
 // ruled from config: ui.compacttrackbuttons
 const int DEFAULT_SETTINGS_WIDGET_WIDTH_COMPACT = 136;
 const int TRACK_OP_WIDTH_COMPACT = TRACK_OP_WIDTH;
+//! Custom: column right of the track settings that holds the drafts folder tab
+const int DRAFTS_COLUMN_WIDTH = 14;
 
 
 class TrackView : public QWidget, public ModelView, public JournallingObject
@@ -93,6 +95,8 @@ public:
 	{
 		return &m_trackOperationsWidget;
 	}
+
+	QWidget* draftsColumn() { return &m_draftsColumn; }
 
 	inline QWidget * getTrackSettingsWidget()
 	{
@@ -233,6 +237,7 @@ private:
 
 	TrackOperationsWidget m_trackOperationsWidget;
 	QWidget m_trackSettingsWidget;
+	QWidget m_draftsColumn; //!< Custom: drafts folder tab, between header and lane
 	TrackContentWidget m_trackContentWidget;
 
 	Action m_action = Action::None;

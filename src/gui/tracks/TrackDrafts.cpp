@@ -62,7 +62,7 @@ QString clipKey(const Track* track)
 
 // ---------------------------------------------------------------- tab
 
-TrackDraftsTab::TrackDraftsTab(Track* track, TrackDraftsPanel* panel, TrackContentWidget* parent)
+TrackDraftsTab::TrackDraftsTab(Track* track, TrackDraftsPanel* panel, QWidget* parent)
 	: QWidget(parent)
 	, m_track(track)
 	, m_panel(panel)
@@ -106,7 +106,6 @@ void TrackDraftsTab::updateVisibility()
 	setToolTip(tr("Entw\xc3\xbc" "rfe (%1): klicken zum \xc3\x96" "ffnen. Bl\xc3\xb6" "cke hierher ziehen, um sie "
 		"als Entwurf abzulegen.").arg(count));
 	setVisible(count > 0 || m_hovered || m_dropHint || m_panel->isOpen());
-	if (isVisible()) { raise(); }
 }
 
 
@@ -244,10 +243,9 @@ void TrackDraftsPanel::relayout()
 	const int maxWidth = std::max(240, std::min(480, m_content->width() * 2 / 3));
 	const int w = std::min(contentWidth(), maxWidth);
 	m_scroll = std::clamp(m_scroll, 0, std::max(0, contentWidth() - w));
-	setGeometry(TrackDraftsTab::Width, 0, w, m_content->height());
+	setGeometry(0, 0, w, m_content->height());
 	show();
 	raise();
-	if (m_tab) { m_tab->raise(); }
 	update();
 }
 
@@ -604,13 +602,13 @@ TrackDraftsPanel* TrackDraftsPanel::panelAt(const QPoint& globalPos)
 	for (const auto trackView : editor->trackViews())
 	{
 		const auto content = trackView->getTrackContentWidget();
-		if (content->draftsPanel() == nullptr || !content->isVisible()) { continue; }
+		if (content->draftsPanel() == nullptr || !trackView->isVisible()) { continue; }
+		const auto column = trackView->draftsColumn();
+		const auto panel = content->draftsPanel();
+		if (column->rect().contains(column->mapFromGlobal(globalPos))) { return panel; }
 		const QPoint local = content->mapFromGlobal(globalPos);
 		if (!content->rect().contains(local)) { continue; }
-		const auto panel = content->draftsPanel();
-		const bool onTab = local.x() < TrackDraftsTab::Width;
-		const bool onPanel = panel->isVisible() && panel->geometry().contains(local);
-		return onTab || onPanel ? panel : nullptr;
+		return panel->isVisible() && panel->geometry().contains(local) ? panel : nullptr;
 	}
 	return nullptr;
 }

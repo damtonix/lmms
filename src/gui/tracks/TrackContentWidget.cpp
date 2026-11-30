@@ -24,6 +24,7 @@
 
 #include "TrackContentWidget.h"
 #include "TrackDrafts.h"
+#include <QLayout>
 
 #include "GroupTrack.h"
 
@@ -172,7 +173,6 @@ void TrackContentWidget::addClipView( ClipView * clipv )
 
 	// Custom: the drafts folder stays on top of the clips
 	if (m_draftsPanel && m_draftsPanel->isVisible()) { m_draftsPanel->raise(); }
-	if (m_draftsTab && m_draftsTab->isVisible()) { m_draftsTab->raise(); }
 }
 
 
@@ -180,8 +180,9 @@ void TrackContentWidget::createDrafts()
 {
 	if (m_draftsPanel != nullptr) { return; }
 	m_draftsPanel = new TrackDraftsPanel(getTrack(), this);
-	m_draftsTab = new TrackDraftsTab(getTrack(), m_draftsPanel, this);
-	m_draftsTab->setGeometry(0, 0, TrackDraftsTab::Width, height());
+	// the tab lives in the header column left of the lane (TrackView::draftsColumn)
+	m_draftsTab = new TrackDraftsTab(getTrack(), m_draftsPanel, m_trackView->draftsColumn());
+	m_trackView->draftsColumn()->layout()->addWidget(m_draftsTab);
 }
 
 
@@ -651,11 +652,7 @@ void TrackContentWidget::resizeEvent( QResizeEvent * resizeEvent )
 {
 	// Update background
 	updateBackground();
-	if (m_draftsTab)
-	{
-		m_draftsTab->setGeometry(0, 0, TrackDraftsTab::Width, height());
-		m_draftsPanel->relayout();
-	}
+	if (m_draftsPanel) { m_draftsPanel->relayout(); }
 	// Force redraw
 	QWidget::resizeEvent( resizeEvent );
 }

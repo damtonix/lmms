@@ -21,6 +21,8 @@
 #include <QString>
 #include <QWidget>
 
+#include "TrackView.h"
+
 namespace lmms
 {
 class Track;
@@ -33,16 +35,16 @@ class ClipView;
 class TrackContentWidget;
 class TrackDraftsPanel;
 
-//! small tab at the left edge of the track lane, opens the drafts panel
+//! small tab in the header column left of the track lane, opens the drafts panel
 class TrackDraftsTab : public QWidget
 {
 public:
-	TrackDraftsTab(Track* track, TrackDraftsPanel* panel, TrackContentWidget* parent);
+	TrackDraftsTab(Track* track, TrackDraftsPanel* panel, QWidget* parent);
 	TrackDraftsPanel* panel() const { return m_panel; }
 	void updateVisibility();
 	void setHovered(bool hovered);
 	void setDropHint(bool on);
-	static constexpr int Width = 14;
+	static constexpr int Width = DRAFTS_COLUMN_WIDTH;
 
 protected:
 	void paintEvent(QPaintEvent*) override;
