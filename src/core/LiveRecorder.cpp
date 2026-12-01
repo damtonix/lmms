@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 
 #include "AudioDevice.h"
 #include "AudioEngine.h"
@@ -26,13 +28,47 @@ namespace lmms
 namespace
 {
 constexpr f_cnt_t ChunkFrames = 1 << 16;
-constexpr f_cnt_t MonitorFifoFrames = 1 << 14;
 
-// monitor FIFO (engine thread only): the input arrives in blocks that need not match the period
-SampleFrame s_fifo[MonitorFifoFrames];
-f_cnt_t s_fifoRead = 0;
-f_cnt_t s_fifoFill = 0;
+// Monitor FIFO (engine thread only). The input device may run on its own clock (e.g. a USB synth as input,
+// the headphones on another device) and arrives in blocks that need not match the period. Instead of
+// dropping frames or inserting silence (crackles), the FIFO is read with a slightly adjusted rate
+// (cubic interpolation) that keeps its fill level at a target.
+constexpr std::uint64_t RingFrames = 1 << 15;
+SampleFrame s_ring[RingFrames];
+std::uint64_t s_written = 0;    // absolute number of frames written
+double s_readPos = 0;           // absolute read position (fractional)
+bool s_primed = false;
+double s_avgFill = 0;
+f_cnt_t s_maxChunk = 0;         // largest input block seen since monitoring started
 
+constexpr double FillSmoothing = 0.02;  // EMA of the fill level per period
+constexpr double RateGain = 1e-5;       // rate change per frame of fill error
+constexpr double MaxRateDeviation = 0.005;
+
+void resetMonitorFifo()
+{
+	s_written = 0;
+	s_readPos = 0;
+	s_primed = false;
+	s_avgFill = 0;
+	s_maxChunk = 0;
+	std::fill(std::begin(s_ring), std::end(s_ring), SampleFrame{});
+}
+
+const SampleFrame& ringAt(std::int64_t index)
+{
+	return s_ring[static_cast<std::uint64_t>(index) % RingFrames];
+}
+
+float hermite(float xm1, float x0, float x1, float x2, float t)
+{
+	const float c1 = 0.5f * (x1 - xm1);
+	const float c2 = xm1 - 2.5f * x0 + 2.f * x1 - 0.5f * x2;
+	const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+	return ((c3 * t + c2) * t + c1) * t + x0;
+}
+
+bool s_fifoActive = false;
 std::atomic<int> s_manualOffsetMs{0};
 }
 
@@ -146,32 +182,72 @@ void LiveRecorder::processPeriod()
 	const SampleFrame* input = engine->inputBuffer();
 	const f_cnt_t inputFrames = engine->inputBufferFrames();
 
-	// monitoring: through a small FIFO, one period per period
+	// monitoring: through the drift compensating FIFO, one period per period
 	if (s_armed.load() != nullptr && s_monitoring)
 	{
-		for (f_cnt_t i = 0; i < inputFrames; ++i)
+		if (!s_fifoActive) { resetMonitorFifo(); s_fifoActive = true; }
+		for (f_cnt_t i = 0; i < inputFrames; ++i) { s_ring[s_written++ % RingFrames] = input[i]; }
+		s_maxChunk = std::max(s_maxChunk, inputFrames);
+		// enough to bridge the irregular arrival of the input blocks, plus one period of reserve
+		const double target = static_cast<double>(period + std::max(s_maxChunk, period));
+		const double written = static_cast<double>(s_written);
+		double fill = written - s_readPos;
+		// far too full (the input clock is off by more than the rate control can follow): jump back to the
+		// target, crossfading from the old position over this period
+		double fadeFrom = -1;
+		if (s_primed && fill > target + std::max<double>(4.0 * period, 2048.0))
 		{
-			if (s_fifoFill == MonitorFifoFrames) { s_fifoRead = (s_fifoRead + 1) % MonitorFifoFrames; --s_fifoFill; }
-			s_fifo[(s_fifoRead + s_fifoFill) % MonitorFifoFrames] = input[i];
-			++s_fifoFill;
+			fadeFrom = s_readPos;
+			s_readPos = written - target;
+			fill = target;
+			s_avgFill = target;
 		}
-		// keep the delay small: drop the oldest frames when the FIFO runs ahead
-		while (s_fifoFill > 3 * period) { s_fifoRead = (s_fifoRead + 1) % MonitorFifoFrames; --s_fifoFill; }
+		if (!s_primed && fill >= target)
+		{
+			s_primed = true;
+			s_avgFill = fill;
+		}
+
 		if (s_monitorBlock.size() < static_cast<std::size_t>(period)) { s_monitorBlock.resize(period); }
-		const f_cnt_t n = std::min(period, s_fifoFill);
-		for (f_cnt_t i = 0; i < n; ++i)
+		const auto readAt = [](double pos) {
+			const auto index = static_cast<std::int64_t>(std::floor(pos));
+			const auto t = static_cast<float>(pos - static_cast<double>(index));
+			const SampleFrame& a = ringAt(std::max<std::int64_t>(0, index - 1));
+			const SampleFrame& b = ringAt(index);
+			const SampleFrame& c = ringAt(index + 1);
+			const SampleFrame& d = ringAt(index + 2);
+			return SampleFrame(hermite(a[0], b[0], c[0], d[0], t), hermite(a[1], b[1], c[1], d[1], t));
+		};
+		bool produced = false;
+		if (s_primed)
 		{
-			s_monitorBlock[i] = s_fifo[s_fifoRead];
-			s_fifoRead = (s_fifoRead + 1) % MonitorFifoFrames;
+			s_avgFill += FillSmoothing * (fill - s_avgFill);
+			const double ratio = 1.0
+				+ std::clamp((s_avgFill - target) * RateGain, -MaxRateDeviation, MaxRateDeviation);
+			if (s_readPos + period * ratio + 3.0 <= written)
+			{
+				for (f_cnt_t i = 0; i < period; ++i)
+				{
+					s_monitorBlock[i] = readAt(s_readPos);
+					if (fadeFrom >= 0)
+					{
+						const float in = static_cast<float>(i) / period;
+						s_monitorBlock[i] = s_monitorBlock[i] * in + readAt(fadeFrom) * (1.f - in);
+						fadeFrom += ratio;
+					}
+					s_readPos += ratio;
+				}
+				produced = true;
+			}
+			else { s_primed = false; } // underrun: wait until the target is reached again
 		}
-		s_fifoFill -= n;
-		std::fill(s_monitorBlock.begin() + n, s_monitorBlock.begin() + period, SampleFrame{});
-		s_monitorFrames = n;
+		if (!produced) { std::fill(s_monitorBlock.begin(), s_monitorBlock.begin() + period, SampleFrame{}); }
+		s_monitorFrames = produced ? period : 0;
 	}
 	else
 	{
 		s_monitorFrames = 0;
-		s_fifoFill = 0;
+		s_fifoActive = false;
 	}
 
 	// recording
