@@ -36,7 +36,7 @@ namespace lmms::gui
 
 
 SimpleTextFloat::SimpleTextFloat() :
-	QWidget(getGUI()->mainWindow(), Qt::ToolTip)
+	QWidget(getGUI()->mainWindow(), Qt::ToolTip | Qt::WindowTransparentForInput) // Custom: clicks go through (value hints of knobs)
 {
 	QHBoxLayout * layout = new QHBoxLayout(this);
 	layout->setContentsMargins(3, 3, 3, 3);

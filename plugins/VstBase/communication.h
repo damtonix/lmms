@@ -86,7 +86,8 @@ enum VstRemoteMessageIDs
 	IdVstPluginUniqueID,
 	IdVstSetParameter,
 	IdVstParameterCount,
-	IdVstParameterDump
+	IdVstParameterDump,
+	IdVstParameterAutomated //!< Custom: the plugin changed a parameter itself (GUI, MIDI learn): index, value
 
 } ;
 

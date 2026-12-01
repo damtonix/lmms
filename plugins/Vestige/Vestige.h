@@ -81,6 +81,10 @@ protected slots:
 
 private:
 	void closePlugin();
+	//! Custom: create the parameter models if the controls dialog was never opened
+	void ensureKnobModels();
+	//! Custom: the plugin changed a parameter (its GUI, MIDI learn of a hardware controller)
+	void pluginParameterChanged(int index, float value);
 
 
 	VstPlugin * m_plugin;

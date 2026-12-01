@@ -87,6 +87,7 @@
 #include <mutex>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -166,6 +167,17 @@ std::string GetErrorAsString(DWORD errorMessageID)
 	return message;
 }
 #endif
+
+// Custom: parameters changed by the plugin itself (audioMasterAutomate: its GUI or MIDI learn), sent to
+// LMMS with the next idle update. Changes made by LMMS (setParameter) are not reported back.
+namespace
+{
+constexpr int MaxReportedParams = 8192;
+std::atomic<float> s_automatedValue[MaxReportedParams];
+std::atomic<bool> s_automatedDirty[MaxReportedParams];
+std::atomic<bool> s_anyAutomated{false};
+std::atomic<int> s_hostSetsParameter{0};
+}
 
 class RemoteVstPlugin : public RemotePluginClient
 {
@@ -352,6 +364,28 @@ public:
 #ifdef NATIVE_LINUX_VST
 		pthread_mutex_unlock(&message_mutex);
 #endif
+	}
+
+	//! Custom: LMMS sets a parameter (not reported back as a change by the plugin)
+	void hostSetParameter(int index, float value)
+	{
+		++s_hostSetsParameter;
+		m_plugin->setParameter(m_plugin, index, value);
+		--s_hostSetsParameter;
+	}
+
+	//! Custom: send the parameters the plugin changed itself since the last call
+	void sendAutomatedParameters()
+	{
+		if (!s_anyAutomated.exchange(false)) { return; }
+		const int count = std::min(m_plugin ? m_plugin->numParams : 0, MaxReportedParams);
+		for (int i = 0; i < count; ++i)
+		{
+			if (s_automatedDirty[i].exchange(false))
+			{
+				sendMessage(message(IdVstParameterAutomated).addInt(i).addFloat(s_automatedValue[i].load()));
+			}
+		}
 	}
 
 	inline bool shouldGiveIdle() const
@@ -672,7 +706,7 @@ bool RemoteVstPlugin::processMessage( const message & _m )
 			break;
 
 		case IdVstSetParameter:
-			m_plugin->setParameter( m_plugin, _m.getInt( 0 ), _m.getFloat( 1 ) );
+			hostSetParameter( _m.getInt( 0 ), _m.getFloat( 1 ) );
 			//sendMessage( IdVstSetParameter );
 			break;
 
@@ -694,6 +728,7 @@ bool RemoteVstPlugin::processMessage( const message & _m )
 
 		case IdVstIdleUpdate:
 		{
+			sendAutomatedParameters(); // Custom
 			int newCurrentProgram = pluginDispatch( effGetProgram );
 			if( newCurrentProgram != m_currentProgram )
 			{
@@ -1334,7 +1369,7 @@ void RemoteVstPlugin::setParameterDump( const message & _m )
 		item.index = _m.getInt( ++p );
 		item.shortLabel = _m.getString( ++p );
 		item.value = _m.getFloat( ++p );
-		m_plugin->setParameter( m_plugin, item.index, item.value );
+		hostSetParameter( item.index, item.value );
 	}
 }
 
@@ -1675,7 +1710,7 @@ void RemoteVstPlugin::loadPresetFile( const std::string & _file )
 			{
 				toUInt = endian_swap( toUIntArray[ i ] );
 				pFloat = reinterpret_cast<float*>(&toUInt);
-				m_plugin->setParameter( m_plugin, i, *pFloat );
+				hostSetParameter( i, *pFloat );
 			}
 		}
 	}
@@ -1715,7 +1750,7 @@ void RemoteVstPlugin::loadPresetFile( const std::string & _file )
 				{
 					toUInt = endian_swap( toUIntArray[ j ] );
 					pFloat = reinterpret_cast<float*>(&toUInt);
-					m_plugin->setParameter( m_plugin, j, *pFloat );
+					hostSetParameter( j, *pFloat );
 				}
 			}
 			pluginDispatch( effSetProgram, 0, currProgram );
@@ -1832,6 +1867,13 @@ intptr_t RemoteVstPlugin::hostCallback( AEffect * _effect, int32_t _opcode,
 		case audioMasterAutomate:
 			SHOW_CALLBACK( "amc: audioMasterAutomate\n" );
 			// index, value, returns 0
+			// Custom: remember it for LMMS ("automate the last moved control")
+			if (s_hostSetsParameter.load() == 0 && _index >= 0 && _index < MaxReportedParams)
+			{
+				s_automatedValue[_index].store(_opt);
+				s_automatedDirty[_index].store(true);
+				s_anyAutomated.store(true);
+			}
 			return 0;
 
 		case audioMasterVersion:

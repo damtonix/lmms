@@ -27,6 +27,7 @@
 
 #include <optional>
 
+#include <QPointer>
 #include <QVector>
 #include <vector>
 
@@ -188,6 +189,20 @@ protected:
 	void setupResizeGroup(bool wholeSelection);
 	void shrinkGroupLoops();
 	void applyGroupResize(tick_t delta, bool loop);
+
+	//! Custom: automation clips (on the automation tracks of an instrument) that overlap a moved
+	//! instrument clip move along with it
+	struct MoveCompanion
+	{
+		QPointer<Clip> clip;
+		TimePos start;
+	};
+	std::vector<MoveCompanion> m_moveCompanions;
+	TimePos m_moveAnchorStart;
+	bool m_companionsJournalled = false;
+	void collectMoveCompanions(const QVector<ClipView*>& moved);
+	void moveCompanions();
+	void restoreCompanions();
 
 	bool m_marker = false;
 	int m_markerPos = 0;

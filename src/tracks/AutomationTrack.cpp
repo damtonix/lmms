@@ -34,6 +34,7 @@
 
 #include <map>
 #include <QPointer>
+#include <QVariant>
 
 namespace lmms
 {
@@ -142,6 +143,13 @@ AutomatableModel* AutomationTrack::lastTouched(const Track* track)
 	if (it == lastTouchedMap().end() || it->second.isNull()) { return nullptr; }
 	// the address may belong to a new track by now: the control must still belong to it
 	return owningTrack(it->second) == track ? it->second.data() : nullptr;
+}
+
+QString AutomationTrack::controlName(const AutomatableModel* model)
+{
+	if (model == nullptr) { return QString(); }
+	const QVariant label = model->property("pthLabel");
+	return label.isValid() && !label.toString().isEmpty() ? label.toString() : model->displayName();
 }
 
 Track* AutomationTrack::owningTrack(const AutomatableModel* model)

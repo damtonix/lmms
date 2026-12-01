@@ -124,6 +124,11 @@ public:
 
 	QString embedMethod() const;
 
+signals:
+	//! Custom: the plugin changed a parameter itself (its GUI or MIDI learn); emitted from the
+	//! thread that processes the message, connect queued
+	void parameterAutomated(int index, float value);
+
 public slots:
 	void setTempo( lmms::bpm_t _bpm );
 	void updateSampleRate();

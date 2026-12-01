@@ -548,6 +548,12 @@ void ClipView::mousePressEvent( QMouseEvent * me )
 			else if( isSelected() )
 			{
 				m_action = Action::MoveSelection;
+				QVector<ClipView*> moved;
+				for (const auto object : m_trackView->trackContainerView()->selectedObjects())
+				{
+					if (auto clipView = dynamic_cast<ClipView*>(object)) { moved.push_back(clipView); }
+				}
+				collectMoveCompanions(moved);
 			}
 			else
 			{
@@ -593,6 +599,9 @@ void ClipView::mousePressEvent( QMouseEvent * me )
 					m_action = Action::Move;
 					setCursor( Qt::SizeAllCursor );
 				}
+
+				if (m_action == Action::Move) { collectMoveCompanions({this}); } // Custom
+				else { m_moveCompanions.clear(); }
 
 				if( m_action == Action::Move )
 				{
@@ -757,6 +766,7 @@ void ClipView::mouseMoveEvent( QMouseEvent * me )
 		m_clip->movePosition(newPos);
 		newPos = m_clip->startPosition(); // Get the real position the Clip was dragged to for the label
 		m_trackView->getTrackContentWidget()->changePosition();
+		moveCompanions(); // Custom
 		s_textFloat->setText( QString( "%1:%2" ).
 				arg( newPos.getBar() + 1 ).
 				arg( newPos.getTicks() %
@@ -792,6 +802,7 @@ void ClipView::mouseMoveEvent( QMouseEvent * me )
 			int index = std::distance( clips.begin(), it );
 			( *it )->movePosition( newPos + m_initialOffsets[index] );
 		}
+		moveCompanions(); // Custom
 	}
 	else if( m_action == Action::Resize || m_action == Action::ResizeLeft )
 	{
@@ -1065,10 +1076,14 @@ void ClipView::mouseReleaseEvent( QMouseEvent * me )
 			m_action = Action::None;
 			s_textFloat->hide();
 			setCursor(Qt::ArrowCursor);
+			restoreCompanions(); // the automation stays where it was
+			m_moveCompanions.clear();
 			panel->absorbClips(moved);
 			return;
 		}
 	}
+
+	m_moveCompanions.clear(); // Custom
 
 	// If the Action::CopySelection was chosen as the action due to mouse movement,
 	// it will have been cleared.  At this point Toggle is the desired action.
@@ -1456,6 +1471,73 @@ void ClipView::toggleSelectedAutoResize()
 float ClipView::pixelsPerBar() const
 {
 	return m_trackView->trackContainerView()->pixelsPerBar();
+}
+
+
+void ClipView::collectMoveCompanions(const QVector<ClipView*>& moved)
+{
+	m_moveCompanions.clear();
+	m_companionsJournalled = false;
+	m_moveAnchorStart = m_clip->startPosition();
+	if (fixedClips()) { return; }
+
+	std::set<const Clip*> movedClips;
+	for (const auto clipView : moved) { movedClips.insert(clipView->m_clip); }
+	std::set<const Clip*> added;
+	for (const auto clipView : moved)
+	{
+		Track* ownerTrack = clipView->m_trackView->getTrack();
+		if (ownerTrack->type() != Track::Type::Instrument) { continue; }
+		const TimePos begin = clipView->m_clip->startPosition();
+		const TimePos end = clipView->m_clip->endPosition();
+		for (Track* child : ownerTrack->childTracks())
+		{
+			if (child->type() != Track::Type::Automation) { continue; }
+			for (Clip* autoClip : child->getClips())
+			{
+				if (movedClips.count(autoClip) || added.count(autoClip)) { continue; }
+				// below the instrument clip: overlapping it
+				if (autoClip->startPosition() >= end || autoClip->endPosition() <= begin) { continue; }
+				added.insert(autoClip);
+				m_moveCompanions.push_back({autoClip, autoClip->startPosition()});
+			}
+		}
+	}
+	// journal now: same event loop pass as the moved clip's checkpoint -> one undo step for both
+	for (const auto& companion : m_moveCompanions) { companion.clip->addJournalCheckPoint(); }
+	m_companionsJournalled = true;
+}
+
+
+void ClipView::moveCompanions()
+{
+	if (m_moveCompanions.empty()) { return; }
+	const tick_t delta = m_clip->startPosition() - m_moveAnchorStart;
+	if (delta == 0 && !m_companionsJournalled) { return; }
+	if (!m_companionsJournalled)
+	{
+		for (const auto& companion : m_moveCompanions)
+		{
+			if (companion.clip) { companion.clip->addJournalCheckPoint(); }
+		}
+		m_companionsJournalled = true;
+	}
+	for (const auto& companion : m_moveCompanions)
+	{
+		if (companion.clip)
+		{
+			companion.clip->movePosition(TimePos(std::max<tick_t>(0, companion.start + delta)));
+		}
+	}
+}
+
+
+void ClipView::restoreCompanions()
+{
+	for (const auto& companion : m_moveCompanions)
+	{
+		if (companion.clip) { companion.clip->movePosition(companion.start); }
+	}
 }
 
 

@@ -54,6 +54,8 @@
 #include "SubWindow.h"
 #include "TextFloat.h"
 #include "VstPlugin.h"
+#include "AutomationTrack.h"
+#include "AutomationClip.h"
 
 namespace lmms
 {
@@ -246,6 +248,62 @@ void VestigeInstrument::loadSettings( const QDomElement & _this )
 
 
 
+void VestigeInstrument::ensureKnobModels()
+{
+	if (knobFModel != nullptr || m_plugin == nullptr) { return; }
+	const QMap<QString, QString>& dump = m_plugin->parameterDump();
+	paramCount = dump.size();
+	knobFModel = new FloatModel*[paramCount];
+	auto paramStr = std::array<char, 35>{};
+	for (int i = 0; i < paramCount; i++)
+	{
+		std::snprintf(paramStr.data(), paramStr.size(), "param%d", i);
+		const QStringList values = dump[paramStr.data()].split(":");
+		const float value = values.size() > 2 ? LocaleHelper::toFloat(values.at(2)) : 0.0f;
+		knobFModel[i] = new FloatModel(value, 0.0f, 1.0f, 0.01f, this, QString::number(i));
+		connect(knobFModel[i], &FloatModel::dataChanged, this,
+			[this, i]() { setParameter(knobFModel[i]); }, Qt::DirectConnection);
+	}
+}
+
+
+void VestigeInstrument::pluginParameterChanged(int index, float value)
+{
+	Q_UNUSED(value) // the model is not synced: its 0.01 steps would round the plugin's value
+	if (m_plugin == nullptr) { return; }
+	ensureKnobModels();
+	if (knobFModel == nullptr || index < 0 || index >= paramCount) { return; }
+	auto model = knobFModel[index];
+	// the model's name is its index (used by setParameter): keep the readable name as a property
+	if (!model->property("pthLabel").isValid())
+	{
+		const QStringList values = m_plugin->parameterDump().value("param" + QString::number(index)).split(":");
+		if (values.size() > 1 && !values.at(1).trimmed().isEmpty())
+		{
+			model->setProperty("pthLabel", values.at(1).trimmed());
+		}
+	}
+	AutomationTrack::noteTouched(model);
+
+	// automation wins: while an automation clip of this control plays, a change made inside the plugin
+	// (e.g. a hardware controller via the plugin's MIDI learn) is overwritten with the automated value
+	const auto song = Engine::getSong();
+	if (song->isPlaying() && song->playMode() == Song::PlayMode::Song)
+	{
+		const TimePos pos = song->getPlayPos();
+		for (const auto clip : AutomationClip::clipsForModel(model))
+		{
+			if (clip->isMuted() || (clip->getTrack() && clip->getTrack()->isMuted())) { continue; }
+			if (pos >= clip->startPosition() && pos < clip->endPosition())
+			{
+				m_plugin->setParam(index, model->value());
+				break;
+			}
+		}
+	}
+}
+
+
 void VestigeInstrument::setParameter( Model * action )
 {
 	int knobUNID = action->displayName().toInt();
@@ -371,6 +429,10 @@ void VestigeInstrument::loadFile( const QString & _file )
 		m_pluginDLL = "";
 		return;
 	}
+
+	// Custom: "automate the last moved control" also for controls moved inside the plugin
+	connect(m_plugin, &VstPlugin::parameterAutomated, this, &VestigeInstrument::pluginParameterChanged,
+		Qt::QueuedConnection);
 
 	if ( !(instrumentTrack() != nullptr && instrumentTrack()->isPreviewMode()))
 	{
@@ -976,6 +1038,7 @@ ManageVestigeInstrumentView::ManageVestigeInstrumentView( Instrument * _instrume
 		}
 
 		FloatModel * model = m_vi->knobFModel[i];
+		if (!description.trimmed().isEmpty()) { model->setProperty("pthLabel", description.trimmed()); } // Custom
 		connect( model, &FloatModel::dataChanged, this,
 			[this, model]() { setParameter( model ); }, Qt::DirectConnection);
 		knob->setModel(model);

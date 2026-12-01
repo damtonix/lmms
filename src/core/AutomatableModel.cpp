@@ -23,6 +23,8 @@
  */
 
 #include "AutomatableModel.h"
+#include "Controller.h"
+#include "AutomationTrack.h"
 
 #include <QRegularExpression>
 
@@ -503,6 +505,15 @@ void AutomatableModel::setControllerConnection( ControllerConnection* c )
 		QObject::connect( m_controllerConnection, SIGNAL(valueChanged()),
 				this, SIGNAL(dataChanged()), Qt::DirectConnection );
 		QObject::connect( m_controllerConnection, SIGNAL(destroyed()), this, SLOT(unlinkControllerConnection()));
+		// Custom: a hardware knob (LMMS MIDI controller) moving this control makes it the "last moved
+		// control" of its instrument track (queued: MIDI events arrive in another thread)
+		QObject::connect(m_controllerConnection, &ControllerConnection::valueChanged, this, [this] {
+			if (m_controllerConnection && m_controllerConnection->getController()
+				&& m_controllerConnection->getController()->type() == Controller::ControllerType::Midi)
+			{
+				AutomationTrack::noteTouched(this);
+			}
+		}, Qt::QueuedConnection);
 		m_valueChanged = true;
 		emit dataChanged();
 	}

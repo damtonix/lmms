@@ -66,6 +66,8 @@ public:
 	static void noteTouched(AutomatableModel* model);
 	//! Custom: the control last moved by the user that belongs to @p track, or nullptr
 	static AutomatableModel* lastTouched(const Track* track);
+	//! Custom: readable name of a control (VST parameters carry it in the "pthLabel" property)
+	static QString controlName(const AutomatableModel* model);
 
 signals:
 	void targetChanged();

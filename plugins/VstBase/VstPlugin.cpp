@@ -191,7 +191,7 @@ VstPlugin::VstPlugin( const QString & _plugin ) :
 				this, SLOT( updateSampleRate() ) );
 
 	// update once per second
-	m_idleTimer.start( 1000 );
+	m_idleTimer.start( 100 ); // Custom: was 1 s; also delivers parameters changed in the plugin
 	connect( &m_idleTimer, SIGNAL( timeout() ),
 				this, SLOT( idleUpdate() ) );
 }
@@ -491,6 +491,10 @@ bool VstPlugin::processMessage( const message & _m )
 
 		case IdVstUpdateParameterDisplay:
 			m_allParameterDisplays.at(static_cast<std::size_t>(_m.getInt(0))) = _m.getQString(1);
+			break;
+
+		case IdVstParameterAutomated: // Custom
+			emit parameterAutomated(_m.getInt(0), _m.getFloat(1));
 			break;
 
 		case IdVstPluginUniqueID:

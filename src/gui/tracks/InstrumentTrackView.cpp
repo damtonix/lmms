@@ -189,11 +189,11 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 	layout->addWidget(m_tlb);
 	layout->addWidget(m_mixerChannelNumber);
 	layout->addWidget(m_activityIndicator);
-	layout->addSpacing(2);
-	layout->addWidget(m_cpuMeter, 0, Qt::AlignVCenter);
-	layout->addSpacing(2);
 	layout->addWidget(m_volumeKnob);
 	layout->addWidget(m_panningKnob);
+	layout->addSpacing(3);
+	layout->addWidget(m_cpuMeter, 0, Qt::AlignVCenter);
+	layout->addSpacing(2);
 	if (m_automateButton) { layout->addWidget(m_automateButton, 0, Qt::AlignVCenter); }
 	masterLayout->addLayout(layout);
 	masterLayout->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
@@ -494,7 +494,7 @@ void InstrumentTrackView::automateLastControl()
 		if (auto at = dynamic_cast<AutomationTrack*>(child); at && at->target() == control)
 		{
 			QToolTip::showText(QCursor::pos(), tr("\"%1\" hat schon eine Automationsspur.")
-				.arg(control->displayName()), m_automateButton);
+				.arg(AutomationTrack::controlName(control)), m_automateButton);
 			return;
 		}
 	}
@@ -502,7 +502,7 @@ void InstrumentTrackView::automateLastControl()
 	auto automationTrack = static_cast<AutomationTrack*>(Track::create(Track::Type::Automation, Engine::getSong()));
 	tcv->createTrackView(automationTrack);
 	automationTrack->setTarget(control);
-	automationTrack->setName(control->displayName());
+	automationTrack->setName(AutomationTrack::controlName(control));
 	tcv->assignTrackToGroup(automationTrack, track->uid());
 	Engine::getSong()->setModified();
 }
@@ -514,7 +514,7 @@ void InstrumentTrackView::corruptStateUpdate()
 	{
 		const auto control = AutomationTrack::lastTouched(model());
 		const QString tip = control
-			? tr("Automationsspur f\xc3\xbcr \"%1\" anlegen (zuletzt bewegter Regler)").arg(control->displayName())
+			? tr("Automationsspur f\xc3\xbcr \"%1\" anlegen (zuletzt bewegter Regler)").arg(AutomationTrack::controlName(control))
 			: tr("Automationsspur f\xc3\xbcr den zuletzt bewegten Regler dieses Instruments anlegen");
 		if (m_automateButton->toolTip() != tip) { m_automateButton->setToolTip(tip); }
 		m_automateButton->setEnabled(true);
