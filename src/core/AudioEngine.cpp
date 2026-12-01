@@ -23,6 +23,7 @@
  */
 
 #include "AudioEngine.h"
+#include "LiveRecorder.h" // Custom (live recording)
 
 #include "MixHelpers.h"
 
@@ -238,6 +239,7 @@ void AudioEngine::renderStageNoteSetup()
 
 	// create play-handles for new notes, samples etc.
 	Engine::getSong()->processNextBuffer();
+	LiveRecorder::processPeriod(); // Custom (live recording)
 
 	// add all play-handles that have to be added
 	for( LocklessListElement * e = m_newPlayHandles.popList(); e; )

@@ -32,6 +32,7 @@
 #include "AudioEngine.h"
 #include "AudioPortAudio.h"
 #include "ConfigManager.h"
+#include "LiveRecorder.h" // Custom (live recording)
 #include "LcdSpinBox.h"
 
 namespace {
@@ -170,11 +171,26 @@ AudioPortAudio::AudioPortAudio(bool& successful, AudioEngine* engine)
 	successful = true;
 	setSampleRate(sampleRate);
 	setChannels(outputDeviceChannels);
+
+	// Custom (live recording): the input of the duplex stream goes into the engine (sample track recording)
+	if (inputParametersPtr != nullptr && inputDeviceChannels > 0)
+	{
+		m_inputChannels = inputDeviceChannels;
+		m_inputFrames.resize(std::max<std::size_t>(framesPerBuffer, 4096));
+		m_supportsCapture = true;
+		if (const auto info = Pa_GetStreamInfo(m_paStream))
+		{
+			LiveRecorder::setDeviceLatencyFrames(
+				static_cast<long>((info->inputLatency + info->outputLatency) * sampleRate));
+		}
+	}
+	else { LiveRecorder::setDeviceLatencyFrames(-1); }
 }
 
 AudioPortAudio::~AudioPortAudio()
 {
 	stopProcessing();
+	LiveRecorder::setDeviceLatencyFrames(-1); // Custom (live recording)
 	Pa_CloseStream(m_paStream);
 }
 
@@ -188,7 +204,7 @@ void AudioPortAudio::stopProcessingImpl()
 	Pa_StopStream(m_paStream);
 }
 
-int AudioPortAudio::processCallback(const void*, void* output, unsigned long frameCount,
+int AudioPortAudio::processCallback(const void* input, void* output, unsigned long frameCount,
 	const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
 {
 	const auto device = static_cast<AudioPortAudio*>(userData);
@@ -199,6 +215,21 @@ int AudioPortAudio::processCallback(const void*, void* output, unsigned long fra
 	{
 		std::fill_n(outputBuffer, frameCount * channels, 0.f);
 		return paComplete;
+	}
+
+	// Custom (live recording): hand the input to the engine first (interleaved float, 1..n channels -> stereo)
+	if (input != nullptr && device->m_inputChannels > 0)
+	{
+		const auto in = static_cast<const float*>(input);
+		const auto inChannels = device->m_inputChannels;
+		if (device->m_inputFrames.size() < frameCount) { device->m_inputFrames.resize(frameCount); }
+		for (unsigned long f = 0; f < frameCount; ++f)
+		{
+			const float left = in[f * inChannels];
+			const float right = inChannels > 1 ? in[f * inChannels + 1] : left;
+			device->m_inputFrames[f] = SampleFrame(left, right);
+		}
+		device->audioEngine()->pushInputFrames(device->m_inputFrames.data(), static_cast<f_cnt_t>(frameCount));
 	}
 
 	device->audioEngine()->renderNextBuffer({outputBuffer, channels, frameCount});

@@ -35,6 +35,7 @@
 #include "MainWindow.h"
 #include "embed.h"
 #include "Engine.h"
+#include "LiveRecordingGui.h" // Custom (live recording)
 #include "Song.h"
 #include "FadeButton.h"
 #include "Mixer.h"
@@ -93,6 +94,8 @@ SampleTrackView::SampleTrackView( SampleTrack * _t, TrackContainerView* tcv ) :
 	layout->addWidget(m_activityIndicator);
 	layout->addWidget(m_volumeKnob);
 	layout->addWidget(m_panningKnob);
+	layout->addSpacing(2);
+	layout->addWidget(LiveRecordingGui::createArmButton(_t, getTrackSettingsWidget())); // Custom (live recording)
 	masterLayout->addLayout(layout);
 	masterLayout->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 

@@ -39,6 +39,7 @@
 #include "ActionGroup.h"
 #include "AudioDevice.h"
 #include "AudioEngine.h"
+#include "LiveRecordingGui.h" // Custom (live recording)
 #include "AutomatableSlider.h"
 #include "ClipView.h"
 #include "ComboBox.h"
@@ -924,7 +925,7 @@ ComboBoxModel *SongEditor::snappingModel() const
 
 
 SongEditorWindow::SongEditorWindow(Song* song) :
-	Editor(Engine::audioEngine()->audioDev()->supportsCapture(), false),
+	Editor(true, false), // Custom (live recording): record button always (explains a missing input)
 	m_editor(new SongEditor(song)),
 	m_crtlAction( nullptr ),
 	m_snapSizeLabel( new QLabel( m_toolBar ) )
@@ -940,8 +941,10 @@ SongEditorWindow::SongEditorWindow(Song* song) :
 
 	// Set up buttons
 	m_playAction->setToolTip(tr("Play song (Space)"));
-	m_recordAction->setToolTip(tr("Record samples from Audio-device"));
-	m_recordAccompanyAction->setToolTip(tr("Record samples from Audio-device while playing song or pattern track"));
+	// Custom (live recording): one record button - plays the song and records the input onto the armed sample track
+	m_recordAction->setVisible(false);
+	m_recordAccompanyAction->setToolTip(tr("Aufnehmen (experimentell): spielt den Song ab und nimmt den "
+		"Audio-Eingang auf die scharf geschaltete Sample-Spur auf"));
 	m_stopAction->setToolTip(tr( "Stop song (Space)" ));
 
 
@@ -1118,6 +1121,7 @@ void SongEditorWindow::record()
 
 void SongEditorWindow::recordAccompany()
 {
+	if (!LiveRecordingGui::instance()->startRecording()) { return; } // Custom (live recording)
 	m_editor->m_song->playAndRecord();
 	m_editor->m_timeLine->setRecording(true);
 	m_editor->m_positionLine->setRecording(true);

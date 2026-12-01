@@ -33,6 +33,7 @@
 #include "AudioDevice.h"
 #include "AudioEngine.h"
 #include "EffectChain.h"
+#include "LiveRecorder.h" // Custom (live recording)
 #include "Mixer.h"
 #include "Engine.h"
 #include "MixHelpers.h"
@@ -145,6 +146,12 @@ void AudioBusHandle::doProcessing()
 			ph->releaseBuffer(); 	// gets rid of playhandle's buffer and sets
 									// pointer to null, so if it doesn't get re-acquired we know to skip it next time
 		}
+	}
+
+	// Custom (live recording): the monitored audio input plays through the armed track
+	if (LiveRecorder::addMonitor(m_track, m_buffer.interleavedBuffer().asSampleFrames().data(), fpp))
+	{
+		m_bufferUsage = true;
 	}
 
 	if (m_bufferUsage)

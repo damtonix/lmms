@@ -35,7 +35,10 @@
 #include <QWidget>
 #include <portaudio.h>
 
+#include <vector>
+
 #include "AudioDevice.h"
+#include "SampleFrame.h"
 #include "AudioDeviceSetupWidget.h"
 
 namespace lmms {
@@ -87,6 +90,8 @@ private:
 
 	detail::PortAudioInitializationGuard m_initGuard;
 	PaStream* m_paStream = nullptr;
+	int m_inputChannels = 0; //!< Custom (live recording): 0 = no input device
+	std::vector<SampleFrame> m_inputFrames; //!< Custom (live recording)
 };
 } // namespace lmms
 

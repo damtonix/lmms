@@ -73,6 +73,7 @@ set(LMMS_SRCS
 	core/SampleDecoder.cpp
 	core/SamplePlayHandle.cpp
 	core/SampleRecordHandle.cpp
+	core/LiveRecorder.cpp
 	core/SampleThumbnailCache.cpp
 	core/Scale.cpp
 	core/LmmsSemaphore.cpp
