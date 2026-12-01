@@ -335,6 +335,11 @@ public:
 		return m_fileName;
 	}
 
+	//! Custom: old project whose tracks do not own their mixer channels yet (not migrated); the mixer
+	//! then works like in upstream LMMS until the user migrates it
+	bool legacyMixer() const { return m_legacyMixer; }
+	void setLegacyMixer(bool legacy);
+
 	bool isLoadingProject() const
 	{
 		return m_loadingProject;
@@ -488,6 +493,7 @@ private:
 	//! Custom: all tracks with clips on the song timeline (incl. the global automation track)
 	std::vector<Track*> arrangementTracks() const;
 	bool m_reloadingRewritten = false; //!< Custom
+	bool m_legacyMixer = false; //!< Custom, see legacyMixer()
 
 	IntModel m_tempoModel;
 	MeterModel m_timeSigModel;
@@ -564,6 +570,7 @@ private:
 signals:
 	void arrangementMarkersChanged();
 	void projectLoaded();
+	void legacyMixerChanged(); //!< Custom
 	void playbackStateChanged();
 	void playbackPositionJumped();
 	void lengthChanged( int bars );

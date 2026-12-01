@@ -28,7 +28,9 @@
 #include "TrackView.h"
 
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLayout>
+#include <QVBoxLayout>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -180,7 +182,35 @@ MixerView::MixerView(Mixer* mixer) :
 		if (s.size() == 2) { ConfigManager::inst()->setValue("ui", "mixersplitter", QString("%1,%2").arg(s[0]).arg(s[1])); }
 	});
 
-	ml->addWidget(m_splitter, 1);
+	// Custom: old project whose tracks do not own their channels yet -> hint with a migrate button
+	auto middle = new QWidget(this);
+	auto middleLayout = new QVBoxLayout(middle);
+	middleLayout->setContentsMargins(0, 0, 0, 0);
+	middleLayout->setSpacing(2);
+	auto legacyBanner = new QWidget(middle);
+	auto bannerLayout = new QHBoxLayout(legacyBanner);
+	bannerLayout->setContentsMargins(6, 2, 6, 2);
+	auto bannerText = new QLabel(tr("Altes Projekt: Die Spuren haben noch keine eigenen Mixer-Kan\xc3\xa4le "
+		"(Mixer arbeitet wie im normalen LMMS)."), legacyBanner);
+	bannerLayout->addWidget(bannerText, 1);
+	auto migrateBtn = new QPushButton(tr("Jetzt migrieren..."), legacyBanner);
+	migrateBtn->setFocusPolicy(Qt::NoFocus);
+	connect(migrateBtn, &QPushButton::clicked, this, [] { getGUI()->mainWindow()->migrateMixer(false); });
+	bannerLayout->addWidget(migrateBtn);
+	legacyBanner->setObjectName("legacyMixerBanner");
+	legacyBanner->setAttribute(Qt::WA_StyledBackground);
+	legacyBanner->setStyleSheet("#legacyMixerBanner { background: rgba(240, 200, 80, 40); }");
+	// (no track channels in an old project: the left area would only be empty)
+	const auto showLegacy = [this, legacyBanner] {
+		const bool legacy = Engine::getSong()->legacyMixer();
+		legacyBanner->setVisible(legacy);
+		m_trackChannelArea->setVisible(!legacy);
+	};
+	showLegacy();
+	connect(Engine::getSong(), &Song::legacyMixerChanged, legacyBanner, showLegacy);
+	middleLayout->addWidget(legacyBanner);
+	middleLayout->addWidget(m_splitter, 1);
+	ml->addWidget(middle, 1);
 
 	// show the add new mixer channel button
 	auto newChannelBtn = new QPushButton(embed::getIconPixmap("new_channel"), QString(), this);

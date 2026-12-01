@@ -54,6 +54,9 @@ public:
 	void addTab(QWidget* w, const QString& name, const char* pixmap = nullptr, int idx = -1);
 
 	void setActiveTab(int idx);
+	//! Custom: takes the tab out again (the widget is only hidden)
+	void removeTab(int idx);
+	bool hasTab(int idx) const { return m_widgets.contains(idx); }
 
 	int findTabAtPos(const QPoint& pos);
 

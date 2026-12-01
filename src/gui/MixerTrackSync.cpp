@@ -76,6 +76,7 @@ MixerTrackSync::MixerTrackSync(MixerView* view)
 		for (auto track : tc->tracks()) { watchTrack(track); }
 	}
 	connect(Engine::getSong(), &Song::projectLoaded, this, &MixerTrackSync::scheduleSync);
+	connect(Engine::getSong(), &Song::legacyMixerChanged, this, &MixerTrackSync::scheduleSync);
 	scheduleSync();
 }
 
@@ -187,6 +188,8 @@ void MixerTrackSync::sync()
 {
 	auto song = Engine::getSong();
 	if (m_running || song->isLoadingProject() || song->isExporting()) { return; }
+	// old project, not migrated yet: the mixer stays as it is (upstream behavior) until the user migrates
+	if (song->legacyMixer()) { return; }
 	if (QApplication::mouseButtons() != Qt::NoButton)
 	{
 		// a drag (moving tracks, groups, ...) is going on: sort the mixer once it is dropped

@@ -78,6 +78,8 @@ public:
 	//! Custom: freeze = render the track and play that audio instead of the instrument
 	void freezeTrack(Track* track);
 	void unfreezeTrack(Track* track);
+	//! Custom: old project -> give every track its own mixer channel (asks first; onLoad: "now or later")
+	void migrateMixer(bool onLoad);
 	//! Custom: re-read the configured sample folders into the samples tab
 	void refreshSamplesBrowser();
 	static QString samplesBrowserDirectories();

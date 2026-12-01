@@ -28,6 +28,8 @@
 #include <QMouseEvent>
 
 #include "CaptionMenu.h"
+#include "Engine.h"
+#include "Song.h"
 #include "MixerView.h"
 #include "GuiApplication.h"
 #include "TrackView.h"
@@ -41,13 +43,34 @@ void MixerChannelLcdSpinBox::setTrackView(TrackView * tv)
 	m_tv = tv;
 }
 
+namespace
+{
+//! Custom: old project not migrated yet - the number works like in upstream LMMS (free assignment)
+bool legacy() { return Engine::getSong()->legacyMixer(); }
+}
+
 void MixerChannelLcdSpinBox::mouseDoubleClickEvent(QMouseEvent* event)
 {
+	if (legacy())
+	{
+		if (!(event->modifiers() & Qt::ShiftModifier) && !(event->modifiers() & Qt::ControlModifier))
+		{
+			enterValue();
+			return;
+		}
+		auto mixer = getGUI()->mixerView();
+		mixer->setCurrentMixerChannel(model()->value());
+		mixer->parentWidget()->show();
+		mixer->show();
+		mixer->setFocus();
+		return;
+	}
 	event->accept();
 }
 
 void MixerChannelLcdSpinBox::mousePressEvent(QMouseEvent* event)
 {
+	if (legacy()) { LcdSpinBox::mousePressEvent(event); return; }
 	if (event->button() == Qt::LeftButton)
 	{
 		// show the track's own channel in the mixer
@@ -62,21 +85,39 @@ void MixerChannelLcdSpinBox::mousePressEvent(QMouseEvent* event)
 
 void MixerChannelLcdSpinBox::mouseMoveEvent(QMouseEvent* event)
 {
+	if (legacy()) { LcdSpinBox::mouseMoveEvent(event); return; }
 	event->accept();
 }
 
 void MixerChannelLcdSpinBox::mouseReleaseEvent(QMouseEvent* event)
 {
+	if (legacy()) { LcdSpinBox::mouseReleaseEvent(event); return; }
 	if (event != nullptr) { event->accept(); }
 }
 
 void MixerChannelLcdSpinBox::wheelEvent(QWheelEvent* event)
 {
+	if (legacy()) { LcdSpinBox::wheelEvent(event); return; }
 	event->accept();
 }
 
 void MixerChannelLcdSpinBox::contextMenuEvent(QContextMenuEvent* event)
 {
+	if (legacy())
+	{
+		// (see upstream: the cursor may still be hidden by a left-button drag)
+		LcdSpinBox::mouseReleaseEvent(nullptr);
+		QPointer<CaptionMenu> contextMenu = new CaptionMenu(model()->displayName(), this);
+		if (QMenu* mixerMenu = m_tv != nullptr ? m_tv->createMixerMenu(tr("Assign to:"), tr("New Mixer Channel")) : nullptr)
+		{
+			contextMenu->addMenu(mixerMenu);
+			contextMenu->addSeparator();
+		}
+		addDefaultActions(contextMenu);
+		contextMenu->exec(QCursor::pos());
+		delete contextMenu;
+		return;
+	}
 	QPointer<CaptionMenu> contextMenu = new CaptionMenu(model()->displayName(), this);
 	contextMenu->addAction(tr("Im Mixer zeigen"), this, [this] {
 		auto mixer = getGUI()->mixerView();

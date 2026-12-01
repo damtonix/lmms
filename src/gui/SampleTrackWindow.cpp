@@ -33,6 +33,7 @@
 
 #include "AutomatableButton.h"
 #include "EffectRackView.h"
+#include "Engine.h"
 #include "embed.h"
 #include "GuiApplication.h"
 #include "Knob.h"
@@ -152,7 +153,13 @@ SampleTrackWindow::SampleTrackWindow(SampleTrackView* stv)
 
 	vlayout->addWidget(generalSettingsWidget);
 	vlayout->addWidget(m_effectRack);
-	m_effectRack->hide(); // Custom (PtH-LMMS): effects only live in the track's mixer channel
+	// Custom (PtH-LMMS): effects only live in the track's mixer channel (except in old, not migrated projects)
+	m_effectRack->setVisible(Engine::getSong()->legacyMixer());
+	connect(Engine::getSong(), &Song::legacyMixerChanged, this, [this] {
+		m_effectRack->setVisible(Engine::getSong()->legacyMixer());
+		adjustSize();
+		if (parentWidget() != nullptr) { parentWidget()->adjustSize(); }
+	});
 
 
 	setModel(stv->model());

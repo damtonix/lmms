@@ -35,6 +35,7 @@
 #include "MainWindow.h"
 #include "embed.h"
 #include "Engine.h"
+#include "Song.h"
 #include "FadeButton.h"
 #include "Mixer.h"
 #include "MixerChannelLcdSpinBox.h"
@@ -131,8 +132,8 @@ SampleTrackView::~SampleTrackView()
 //FIXME: This is identical to InstrumentTrackView::createMixerMenu
 QMenu * SampleTrackView::createMixerMenu(QString title, QString newMixerLabel)
 {
-	// Custom: every track owns its mixer channel, no other assignment
-	return nullptr;
+	// Custom: every track owns its mixer channel, no other assignment (except in old, not yet migrated projects)
+	if (!Engine::getSong()->legacyMixer()) { return nullptr; }
 
 	int channelIndex = model()->mixerChannelModel()->value();
 

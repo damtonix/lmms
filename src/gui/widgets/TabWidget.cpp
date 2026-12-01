@@ -68,6 +68,16 @@ TabWidget::TabWidget(const QString& caption, QWidget* parent, bool usePixmap,
 
 }
 
+void TabWidget::removeTab(int idx)
+{
+	if (!m_widgets.contains(idx)) { return; }
+	m_widgets[idx].w->hide();
+	m_widgets.remove(idx);
+	if (m_activeTab == idx && !m_widgets.isEmpty()) { setActiveTab(m_widgets.firstKey()); }
+	update();
+}
+
+
 void TabWidget::addTab(QWidget* w, const QString& name, const char* pixmap, int idx)
 {
 	// Append tab when position is not given

@@ -996,6 +996,7 @@ void Song::createNewProject()
 	m_loadingProject = true;
 
 	clearProject();
+	setLegacyMixer(false);
 
 	Engine::projectJournal()->setJournalling( false );
 
@@ -1224,6 +1225,26 @@ void Song::loadProject( const QString & fileName )
 	if (!m_reloadingRewritten) { ConfigManager::inst()->addRecentlyOpenedProject( fileName ); }
 
 	Engine::projectJournal()->setJournalling( true );
+
+	// Custom: tracks that should own a mixer channel, but no channel is owned yet -> old project
+	{
+		bool ownedChannel = false;
+		for (int i = 1; i < Engine::mixer()->numChannels(); ++i)
+		{
+			ownedChannel = ownedChannel || Engine::mixer()->mixerChannel(i)->isTrackChannel();
+		}
+		bool owners = false;
+		for (const auto& tracks : {this->tracks(), Engine::patternStore()->tracks()})
+		{
+			for (const auto track : tracks)
+			{
+				const auto type = track->type();
+				owners = owners || ((type == Track::Type::Instrument || type == Track::Type::Sample
+					|| type == Track::Type::Group) && !track->isFreezeProxy());
+			}
+		}
+		setLegacyMixer(!ownedChannel && owners);
+	}
 
 	emit projectLoaded();
 
@@ -1534,6 +1555,14 @@ void Song::createSnapshot(const QString& savedFile)
 
 	existing = dir.entryInfoList(filters, QDir::Files, QDir::Name | QDir::Reversed);
 	for (int i = maxSnapshots(); i < existing.size(); ++i) { QFile::remove(existing[i].absoluteFilePath()); }
+}
+
+
+void Song::setLegacyMixer(bool legacy)
+{
+	if (m_legacyMixer == legacy) { return; }
+	m_legacyMixer = legacy;
+	emit legacyMixerChanged();
 }
 
 

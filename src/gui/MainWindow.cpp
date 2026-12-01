@@ -43,6 +43,7 @@
 #include <QShortcut>
 #include <QUrl>
 #include <QSplitter>
+#include <QTimer>
 
 #include "AboutDialog.h"
 #include "AutomationEditor.h"
@@ -382,6 +383,17 @@ void MainWindow::finalize()
 		this, SLOT(toggleMicrotunerWin()));
 	edit_menu->addAction(embed::getIconPixmap("setup_general"), tr("Settings"),
 		this, SLOT(showSettingsDialog()));
+
+	// Custom: old projects keep their mixer until migrated
+	edit_menu->addSeparator();
+	auto migrateAction = edit_menu->addAction(embed::getIconPixmap("mixer"),
+		tr("Mixer migrieren: eigener Kanal pro Spur..."), this, [this] { migrateMixer(false); });
+	connect(edit_menu, &QMenu::aboutToShow, migrateAction, [migrateAction] {
+		migrateAction->setEnabled(Engine::getSong()->legacyMixer());
+	});
+	connect(Engine::getSong(), &Song::projectLoaded, this, [this] {
+		if (Engine::getSong()->legacyMixer()) { QTimer::singleShot(0, this, [this] { migrateMixer(true); }); }
+	});
 
 	connect(edit_menu, SIGNAL(aboutToShow()), this, SLOT(updateUndoRedoButtons()));
 
@@ -1258,6 +1270,53 @@ void MainWindow::updatePlayPauseIcons()
 		}
 	}
 }
+
+
+void MainWindow::migrateMixer(bool onLoad)
+{
+	auto song = Engine::getSong();
+	if (!song->legacyMixer()) { return; }
+	if (song->isLoadingProject() || !isVisible() || QApplication::activeModalWidget() != nullptr)
+	{
+		// still loading / starting up / another dialog (error report) open: ask a bit later
+		QTimer::singleShot(300, this, [this, onLoad] { migrateMixer(onLoad); });
+		return;
+	}
+	static bool asking = false;
+	if (asking) { return; }
+	asking = true;
+
+	QMessageBox box(this);
+	box.setIcon(QMessageBox::Question);
+	box.setWindowTitle(tr("Mixer migrieren"));
+	box.setText(onLoad
+		? tr("Dieses Projekt stammt aus einer Version ohne eigenen Mixer-Kanal pro Spur.")
+		: tr("Jede Spur bekommt jetzt ihren eigenen Mixer-Kanal."));
+	QString details = tr(
+		"Beim Migrieren bekommt jede Instrument-, Sample- und Gruppenspur ihren eigenen Kanal. "
+		"Der Klang bleibt gleich: Ein Kanal, den nur eine Spur benutzt, wird ihr Kanal. Ein Kanal, "
+		"den mehrere Spuren teilen, bleibt als eigener Kanal bestehen, und die neuen Spur-Kan\xc3\xa4le "
+		"senden dorthin. Effekte in den Spuren wandern an den Anfang des Spur-Kanals.\n\n"
+		"Das l\xc3\xa4sst sich nicht mit R\xc3\xbc" "ckg\xc3\xa4ngig zur\xc3\xbc" "cknehmen "
+		"(die Datei bleibt aber unver\xc3\xa4ndert, bis du speicherst).");
+	if (onLoad)
+	{
+		details += tr("\n\nSp\xc3\xa4ter geht es \xc3\xbc" "ber Bearbeiten \xe2\x86\x92 \xe2\x80\x9eMixer migrieren\xe2\x80\x9c "
+			"oder den Knopf oben im Mixer. Bis dahin arbeitet der Mixer wie im normalen LMMS.");
+	}
+	box.setInformativeText(details);
+	auto now = box.addButton(tr("Jetzt migrieren"), QMessageBox::AcceptRole);
+	box.addButton(onLoad ? tr("Sp\xc3\xa4ter") : tr("Abbrechen"), QMessageBox::RejectRole);
+	box.setDefaultButton(now);
+	box.exec();
+	asking = false;
+	if (box.clickedButton() != now || !song->legacyMixer()) { return; }
+
+	song->setLegacyMixer(false); // MixerTrackSync does the migration
+	song->setModified();
+}
+
+
 
 
 void MainWindow::updateUndoRedoButtons()

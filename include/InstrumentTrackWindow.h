@@ -121,6 +121,7 @@ protected:
 
 
 protected slots:
+	void updateEffectTab(); //!< Custom: FX tab only in old, not migrated projects
 	void saveSettingsBtnClicked();
 	void viewNextInstrument();
 	void viewPrevInstrument();

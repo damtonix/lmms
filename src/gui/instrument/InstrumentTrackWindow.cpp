@@ -263,8 +263,11 @@ InstrumentTrackWindow::InstrumentTrackWindow( InstrumentTrackView * _itv ) :
 
 	m_tabWidget->addTab(m_ssView, tr("Envelope, filter & LFO"), "env_lfo_tab", 1);
 	m_tabWidget->addTab(m_instrumentFunctionsView, tr("Chord stacking & arpeggio"), "func_tab", 2);
-	// Custom (PtH-LMMS): effects only live in the track's mixer channel (CHAN opens it)
+	// Custom (PtH-LMMS): effects only live in the track's mixer channel (CHAN opens it),
+	// except in old projects that are not migrated yet
 	m_effectView->hide();
+	updateEffectTab();
+	connect(Engine::getSong(), &Song::legacyMixerChanged, this, &InstrumentTrackWindow::updateEffectTab);
 	m_tabWidget->addTab(m_midiView, tr("MIDI"), "midi_tab", 4);
 	m_tabWidget->addTab(m_tuningView, tr("Tuning and transposition"), "tuning_tab", 5);
 
@@ -788,5 +791,14 @@ void InstrumentTrackWindow::updateSubWindow()
 		}
 	}
 }
+
+void InstrumentTrackWindow::updateEffectTab()
+{
+	constexpr int FxTab = 3;
+	const bool legacy = Engine::getSong()->legacyMixer();
+	if (legacy && !m_tabWidget->hasTab(FxTab)) { m_tabWidget->addTab(m_effectView, tr("Effects"), "fx_tab", FxTab); }
+	else if (!legacy && m_tabWidget->hasTab(FxTab)) { m_tabWidget->removeTab(FxTab); }
+}
+
 
 } // namespace lmms::gui

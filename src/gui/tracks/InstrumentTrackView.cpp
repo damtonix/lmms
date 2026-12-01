@@ -418,8 +418,8 @@ void InstrumentTrackView::midiConfigChanged()
 //FIXME: This is identical to SampleTrackView::createMixerMenu
 QMenu * InstrumentTrackView::createMixerMenu(QString title, QString newMixerLabel)
 {
-	// Custom: every track owns its mixer channel, no other assignment
-	return nullptr;
+	// Custom: every track owns its mixer channel, no other assignment (except in old, not yet migrated projects)
+	if (!Engine::getSong()->legacyMixer()) { return nullptr; }
 
 	int channelIndex = model()->mixerChannelModel()->value();
 
