@@ -26,6 +26,11 @@
 #ifndef LMMS_MIDI_PORT_H
 #define LMMS_MIDI_PORT_H
 
+#include <array>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
 #include <QString>
 #include <QList>
 #include <QMap>
@@ -33,6 +38,7 @@
 #include "Midi.h"
 #include "TimePos.h"
 #include "AutomatableModel.h"
+#include "MidiEvent.h"
 
 namespace lmms
 {
@@ -112,7 +118,13 @@ public:
 	}
 
 	void processInEvent( const MidiEvent& event, const TimePos& time = TimePos() );
-	void processOutEvent( const MidiEvent& event, const TimePos& time = TimePos() );
+	//! Custom (PtH-LMMS): queued, sent in order by flushOutQueues(); offset = frames into the current period
+	void processOutEvent( const MidiEvent& event, const TimePos& time = TimePos(), f_cnt_t offset = 0 );
+
+	//! Custom (PtH-LMMS): send the queued output events of all ports (audio engine, after the instruments
+	//! of a period ran): note-offs before note-ons at the same position, and one note-off per key only
+	//! when the last overlapping note of that key ends (external mono synths cut or slide otherwise)
+	static void flushOutQueues();
 
 
 	void saveSettings( QDomDocument& doc, QDomElement& thisElement ) override;
@@ -153,6 +165,20 @@ private slots:
 
 
 private:
+	// Custom (PtH-LMMS): ordered MIDI output (see flushOutQueues)
+	struct QueuedOutEvent
+	{
+		MidiEvent event;
+		TimePos time;
+		f_cnt_t offset;
+		std::size_t seq;
+	};
+	void flushOutQueue();
+	static std::mutex& outQueueMutex();
+	static std::vector<MidiPort*>& pendingOutPorts();
+	std::vector<QueuedOutEvent> m_outQueue;
+	std::array<std::array<std::uint8_t, 128>, 16> m_runningOutNotes{};
+
 	MidiClient* m_midiClient;
 	MidiEventProcessor* m_midiEventProcessor;
 

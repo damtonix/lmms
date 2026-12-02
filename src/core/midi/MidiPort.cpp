@@ -25,6 +25,9 @@
 
 #include <QDomElement>
 
+#include <algorithm>
+#include <mutex>
+
 #include "MidiPort.h"
 #include "MidiClient.h"
 #include "MidiDummy.h"
@@ -102,6 +105,12 @@ MidiPort::~MidiPort()
 	m_readableModel.setValue( false );
 	m_writableModel.setValue( false );
 
+	// Custom (PtH-LMMS): no queued output of this port must be sent any longer
+	{
+		const auto lock = std::lock_guard{outQueueMutex()};
+		std::erase(pendingOutPorts(), this);
+	}
+
 	// and finally unregister ourself
 	m_midiClient->removePort( this );
 }
@@ -156,7 +165,7 @@ void MidiPort::processInEvent( const MidiEvent& event, const TimePos& time )
 
 
 
-void MidiPort::processOutEvent( const MidiEvent& event, const TimePos& time )
+void MidiPort::processOutEvent( const MidiEvent& event, const TimePos& time, f_cnt_t offset )
 {
 	// When output is enabled, route midi events if the selected channel matches
 	// the event channel or if there's no selected channel (value 0, represented by "--")
@@ -176,8 +185,82 @@ void MidiPort::processOutEvent( const MidiEvent& event, const TimePos& time )
 			outEvent.setKey( fixedOutputNote() );
 		}
 
-		m_midiClient->processOutEvent( outEvent, time, this );
+		// Custom (PtH-LMMS): the notes of a period are played by several worker threads, so the note-off of a
+		// note and the note-on of the next one at the same position arrived in random order. An external
+		// mono synth then cut the new note (same key) or slid into it (overlap). Queue them and send them
+		// sorted after the instruments ran (AudioEngine -> flushOutQueues).
+		const auto lock = std::lock_guard{outQueueMutex()};
+		static std::size_t s_seq = 0;
+		m_outQueue.push_back({outEvent, time, offset, s_seq++});
+		auto& pending = pendingOutPorts();
+		if (std::find(pending.begin(), pending.end(), this) == pending.end()) { pending.push_back(this); }
 	}
+}
+
+
+std::mutex& MidiPort::outQueueMutex()
+{
+	static std::mutex s_mutex;
+	return s_mutex;
+}
+
+
+std::vector<MidiPort*>& MidiPort::pendingOutPorts()
+{
+	static std::vector<MidiPort*> s_ports;
+	return s_ports;
+}
+
+
+void MidiPort::flushOutQueues()
+{
+	const auto lock = std::lock_guard{outQueueMutex()};
+	auto& pending = pendingOutPorts();
+	for (auto port : pending) { port->flushOutQueue(); }
+	pending.clear();
+}
+
+
+void MidiPort::flushOutQueue()
+{
+	if (m_outQueue.empty()) { return; }
+	const auto rank = [](const MidiEvent& e) { return e.type() == MidiNoteOff ? 0 : e.type() == MidiNoteOn ? 2 : 1; };
+	std::sort(m_outQueue.begin(), m_outQueue.end(), [&rank](const QueuedOutEvent& a, const QueuedOutEvent& b) {
+		if (a.offset != b.offset) { return a.offset < b.offset; }
+		if (rank(a.event) != rank(b.event)) { return rank(a.event) < rank(b.event); }
+		return a.seq < b.seq;
+	});
+
+	for (const auto& queued : m_outQueue)
+	{
+		const auto& e = queued.event;
+		const int channel = e.channel();
+		const int key = e.key();
+		const bool noteEvent = (e.type() == MidiNoteOn || e.type() == MidiNoteOff)
+			&& channel >= 0 && channel < 16 && key >= 0 && key < 128;
+		if (!noteEvent)
+		{
+			m_midiClient->processOutEvent(e, queued.time, this);
+			continue;
+		}
+		auto& running = m_runningOutNotes[channel][key];
+		if (e.type() == MidiNoteOn && e.velocity() > 0)
+		{
+			// the key still sounds (overlapping notes): end it first, so the new note starts cleanly
+			if (running > 0) { m_midiClient->processOutEvent(MidiEvent(MidiNoteOff, channel, key, 0), queued.time, this); }
+			if (running < 255) { ++running; }
+			m_midiClient->processOutEvent(e, queued.time, this);
+		}
+		else
+		{
+			// note-off (or note-on with velocity 0): only when the last note of this key ends; unmatched
+			// note-offs (panic, stop) always go out
+			if (running > 1) { --running; continue; }
+			running = 0;
+			m_midiClient->processOutEvent(e, queued.time, this);
+		}
+	}
+	m_outQueue.clear();
 }
 
 

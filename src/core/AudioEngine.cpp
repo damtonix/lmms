@@ -24,6 +24,7 @@
 
 #include "AudioEngine.h"
 #include "LiveRecorder.h" // Custom (live recording)
+#include "MidiPort.h" // Custom (ordered MIDI output)
 
 #include "MixHelpers.h"
 
@@ -259,6 +260,9 @@ void AudioEngine::renderStageInstruments()
 
 	AudioEngineWorkerThread::fillJobQueue(m_playHandles);
 	AudioEngineWorkerThread::startAndWaitForJobs();
+
+	// Custom (PtH-LMMS): send the MIDI output of this period in order (see MidiPort::flushOutQueues)
+	MidiPort::flushOutQueues();
 }
 
 
