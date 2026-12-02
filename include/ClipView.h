@@ -184,6 +184,7 @@ protected:
 		TimePos initialLength;
 		tick_t loopOriginal; //!< length of the part that loops (MIDI/automation), 0 = not loopable
 		bool looped = false; //!< the clip already had a loop when the drag started
+		bool notesBeyondLoop = false; //!< Custom: MIDI clip with notes behind its loop end (Shift-drag takes them in)
 	};
 	std::vector<ResizeEntry> m_resizeGroup;
 	void setupResizeGroup(bool wholeSelection);

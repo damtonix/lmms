@@ -603,6 +603,8 @@ signals:
 private slots:
 	void updateAfterMidiClipChange();
 	void ghostClipSet( bool state );
+	void updateFitLoopButton(); // Custom: "Loop anpassen" appears when notes lie behind the loop end
+	void fitLoopToNotes();
 	void exportMidiClip();
 	void importMidiClip();
 
@@ -626,6 +628,9 @@ private:
 	ComboBox * m_chordComboBox;
 	ComboBox* m_snapComboBox;
 	QPushButton * m_clearGhostButton;
+	QAction* m_fitLoopAction = nullptr; // Custom
+	QToolBar* m_fitLoopToolBar = nullptr; // Custom
+	QMetaObject::Connection m_fitLoopConnection; // Custom
 
 };
 

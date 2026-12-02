@@ -164,6 +164,41 @@ void MidiClip::trimToLoop()
 
 
 
+bool MidiClip::hasNotesBeyondLoop() const
+{
+	if (!isLooped()) { return false; }
+	return std::any_of(m_notes.begin(), m_notes.end(),
+		[this](const Note* note) { return note->length() > 0 && note->pos() >= m_loopLength; });
+}
+
+
+
+
+tick_t MidiClip::loopLengthForNotes() const
+{
+	tick_t maxEnd = 0;
+	for (const auto& note : m_notes)
+	{
+		// notes reaching over the end just ring out, only their start counts
+		if (note->length() > 0) { maxEnd = std::max<tick_t>(maxEnd, note->pos() + 1); }
+	}
+	return maxEnd > 0 ? TimePos(maxEnd).nextFullBar() * TimePos::ticksPerBar() : 0;
+}
+
+
+
+
+void MidiClip::fitLoopToNotes()
+{
+	if (!hasNotesBeyondLoop()) { return; }
+	m_loopLength = std::max<tick_t>(m_loopLength, loopLengthForNotes());
+	if (length() - startTimeOffset() < m_loopLength) { changeLength(m_loopLength + startTimeOffset()); }
+	emit dataChanged();
+}
+
+
+
+
 TimePos MidiClip::noteRangeEnd() const
 {
 	return isLooped() ? TimePos(m_loopLength) : TimePos(length() - startTimeOffset());
@@ -174,23 +209,9 @@ TimePos MidiClip::noteRangeEnd() const
 
 void MidiClip::updateLength()
 {
-	// Custom: a looped clip keeps its total length; grow the original part if notes were added beyond it
-	if (isLooped())
-	{
-		tick_t maxEnd = 0;
-		for (const auto& note : m_notes)
-		{
-			// only notes starting beyond the loop grow it; notes reaching over the end just ring out
-			if (note->length() > 0) { maxEnd = std::max<tick_t>(maxEnd, note->pos() + 1); }
-		}
-		if (maxEnd > m_loopLength)
-		{
-			m_loopLength = TimePos(maxEnd).nextFullBar() * TimePos::ticksPerBar();
-			if (length() - startTimeOffset() < m_loopLength) { changeLength(m_loopLength + startTimeOffset()); }
-			emit dataChanged();
-		}
-		return;
-	}
+	// Custom: a looped clip keeps its total length and its loop. Notes added behind the loop end do not grow it
+	// any longer (they stay silent until the loop is fitted: Piano Roll button or Shift-drag in the song editor)
+	if (isLooped()) { return; }
 
 	// If the clip hasn't already been manually resized, automatically resize it.
 	if (getAutoResize())

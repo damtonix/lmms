@@ -1003,7 +1003,9 @@ void ClipView::setupResizeGroup(bool wholeSelection)
 			looped = autoClip->isLooped();
 			loopOriginal = looped ? autoClip->loopLength() : clip->length() - clip->startTimeOffset();
 		}
-		m_resizeGroup.push_back({clip, clip->length(), std::max<tick_t>(0, loopOriginal), looped});
+		const auto midiClip = dynamic_cast<MidiClip*>(clip);
+		m_resizeGroup.push_back({clip, clip->length(), std::max<tick_t>(0, loopOriginal), looped,
+			midiClip != nullptr && midiClip->hasNotesBeyondLoop()});
 	}
 }
 
@@ -1037,8 +1039,14 @@ void ClipView::applyGroupResize(tick_t delta, bool loop)
 		TimePos target = std::max<tick_t>(1, entry.initialLength + delta);
 		if (loop && entry.loopOriginal > 0)
 		{
-			const TimePos originalClipLength = entry.loopOriginal + clip->startTimeOffset();
-			tick_t loopLength = entry.loopOriginal;
+			// Custom: re-dragging a loop with notes behind its end (they do not grow it automatically) takes them in
+			tick_t loopOriginal = entry.loopOriginal;
+			if (const auto midiClip = dynamic_cast<MidiClip*>(clip); midiClip && entry.looped && entry.notesBeyondLoop)
+			{
+				loopOriginal = std::max<tick_t>(loopOriginal, midiClip->loopLengthForNotes());
+			}
+			const TimePos originalClipLength = loopOriginal + clip->startTimeOffset();
+			tick_t loopLength = loopOriginal;
 			if (target <= originalClipLength)
 			{
 				// dragged back onto the original: remove the loop

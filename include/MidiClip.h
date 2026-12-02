@@ -68,6 +68,12 @@ public:
 	void shiftContent(int delta);
 	//! Custom: drop notes that start at or after the loop end (after the loop was shortened)
 	void trimToLoop();
+	//! Custom: notes added behind the loop end no longer grow the loop (they stay silent); these fit it
+	bool hasNotesBeyondLoop() const;
+	//! loop length that holds all notes (full bars), 0 without notes
+	tick_t loopLengthForNotes() const;
+	//! grow the loop so that it holds all notes (never shrinks it)
+	void fitLoopToNotes();
 	//! End of the editable note range (note time): the loop length if looped, else the clip end
 	TimePos noteRangeEnd() const;
 	// ------------------------------------------------

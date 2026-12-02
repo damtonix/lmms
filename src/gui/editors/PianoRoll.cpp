@@ -5273,6 +5273,9 @@ PianoRollWindow::PianoRollWindow() :
 	DropToolBar *timeLineToolBar = addDropToolBarToTop( tr( "Timeline controls" ) );
 	m_editor->m_timeLine->addToolButtons( timeLineToolBar );
 
+	// Custom (PtH-LMMS): in the first row, where there is room (see "Loop an Noten anpassen" below)
+	m_fitLoopToolBar = addDropToolBarToTop(tr("Loop"));
+
 	// -- Note modifier tools
 	auto noteToolsButton = new QToolButton(m_toolBar);
 	noteToolsButton->setIcon(embed::getIconPixmap("tool"));
@@ -5457,6 +5460,17 @@ PianoRollWindow::PianoRollWindow() :
 
 	zoomAndNotesToolBar->addSeparator();
 	zoomAndNotesToolBar->addWidget( m_clearGhostButton );
+
+	// Custom (PtH-LMMS): notes behind the end of a looped clip do not grow the loop automatically; this
+	// button appears then and grows the loop so that it holds all notes
+	auto fitLoopButton = new QPushButton(tr("Loop an Noten anpassen"), m_fitLoopToolBar);
+	fitLoopButton->setToolTip(tr("Hinter dem Loop-Ende liegen Noten, die nicht gespielt werden.\n"
+		"Klick: Loop auf ganze Takte vergrößern, sodass alle Noten drin sind.\n"
+		"(Alternativ im Song-Editor den Block mit Umschalt neu aufziehen.)"));
+	fitLoopButton->setStyleSheet("QPushButton { color: #ffd27a; padding: 2px 8px; }");
+	connect(fitLoopButton, &QPushButton::clicked, this, &PianoRollWindow::fitLoopToNotes);
+	m_fitLoopAction = m_fitLoopToolBar->addWidget(fitLoopButton);
+	m_fitLoopAction->setVisible(false);
 
 	auto snapWidget = new QWidget();
 	auto snapHbox = new QHBoxLayout();
@@ -5741,6 +5755,33 @@ void PianoRollWindow::updateAfterMidiClipChange()
 
 	clipRenamed();
 	updateStepRecordingIcon(); //MIDI clip change turn step recording OFF - update icon accordingly
+
+	// Custom: follow the notes of the new clip for the "Loop an Noten anpassen" button
+	disconnect(m_fitLoopConnection);
+	if (m_editor->hasValidMidiClip())
+	{
+		m_fitLoopConnection = connect(m_editor->m_midiClip, &MidiClip::dataChanged, this,
+			&PianoRollWindow::updateFitLoopButton, Qt::QueuedConnection);
+	}
+	updateFitLoopButton();
+}
+
+void PianoRollWindow::updateFitLoopButton()
+{
+	if (m_fitLoopAction == nullptr) { return; }
+	m_fitLoopAction->setVisible(m_editor->hasValidMidiClip() && m_editor->m_midiClip->hasNotesBeyondLoop());
+}
+
+void PianoRollWindow::fitLoopToNotes()
+{
+	if (!m_editor->hasValidMidiClip()) { return; }
+	MidiClip* clip = m_editor->m_midiClip;
+	if (!clip->hasNotesBeyondLoop()) { return; }
+	clip->addJournalCheckPoint();
+	clip->fitLoopToNotes();
+	Engine::getSong()->setModified();
+	m_editor->update();
+	updateFitLoopButton();
 }
 
 void PianoRollWindow::clipRenamed()
