@@ -1581,10 +1581,8 @@ void MainWindow::exportProject(bool multiExport)
 	{
 		efd.setFileMode( FileDialog::Directory);
 		efd.setWindowTitle( tr( "Select directory for writing exported tracks..." ) );
-		if( !projectFileName.isEmpty() )
-		{
-			efd.setDirectory( QFileInfo( projectFileName ).absolutePath() );
-		}
+		efd.setDirectory(projectFileName.isEmpty() ? ConfigManager::inst()->userProjectsDir()
+			: QFileInfo(projectFileName).absolutePath());
 	}
 	else
 	{
@@ -1825,9 +1823,12 @@ QString MainWindow::askWavFile(const QString& title, const QString& baseName)
 	efd.setNameFilters({tr("WAV-Datei (*.wav)")});
 	efd.setDefaultSuffix("wav");
 	efd.setWindowTitle(title);
-	QString dir = ConfigManager::inst()->value("app", "quickexportdir");
+	// Custom (PtH-LMMS): always start in the folder of the project file; the last used folder only for
+	// unsaved projects
+	QString dir;
 	const QString& projectFileName = Engine::getSong()->projectFileName();
-	if (dir.isEmpty() && !projectFileName.isEmpty()) { dir = QFileInfo(projectFileName).absolutePath(); }
+	if (!projectFileName.isEmpty()) { dir = QFileInfo(projectFileName).absolutePath(); }
+	if (dir.isEmpty() || !QFileInfo(dir).isDir()) { dir = ConfigManager::inst()->value("app", "quickexportdir"); }
 	if (dir.isEmpty() || !QFileInfo(dir).isDir()) { dir = ConfigManager::inst()->userSamplesDir(); }
 	efd.setDirectory(dir);
 	QString safeName = baseName;

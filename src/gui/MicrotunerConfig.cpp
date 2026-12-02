@@ -25,6 +25,7 @@
 #include "MicrotunerConfig.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -52,6 +53,17 @@
 
 namespace lmms::gui
 {
+
+namespace
+{
+// Custom (PtH-LMMS): exports start in the folder of the project file
+QString projectFolderForExport()
+{
+	const QString projectFile = Engine::getSong()->projectFileName();
+	return projectFile.isEmpty() ? QString() : QFileInfo(projectFile).absolutePath();
+}
+}
+
 
 
 MicrotunerConfig::MicrotunerConfig() :
@@ -519,7 +531,7 @@ bool MicrotunerConfig::loadKeymapFromFile()
 bool MicrotunerConfig::saveScaleToFile()
 {
 	if (!applyScale()) {return false;}
-	QString fileName = FileDialog::getSaveFileName(this, tr("Save scale"), "", tr("Scala scale definition (*.scl)"));
+	QString fileName = FileDialog::getSaveFileName(this, tr("Save scale"), projectFolderForExport(), tr("Scala scale definition (*.scl)"));
 	if (fileName == "") {return false;}
 	if (QFileInfo(fileName).suffix() != "scl") {fileName = fileName + ".scl";}
 	QFile file(fileName);
@@ -551,7 +563,7 @@ bool MicrotunerConfig::saveScaleToFile()
 bool MicrotunerConfig::saveKeymapToFile()
 {
 	if (!applyKeymap()) {return false;}
-	QString fileName = FileDialog::getSaveFileName(this, tr("Save keymap"), "", tr("Scala keymap definition (*.kbm)"));
+	QString fileName = FileDialog::getSaveFileName(this, tr("Save keymap"), projectFolderForExport(), tr("Scala keymap definition (*.kbm)"));
 	if (fileName == "") {return false;}
 	if (QFileInfo(fileName).suffix() != "kbm") {fileName = fileName + ".kbm";}
 	QFile file(fileName);

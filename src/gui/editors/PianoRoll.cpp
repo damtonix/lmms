@@ -5770,7 +5770,10 @@ void PianoRollWindow::ghostClipSet( bool state )
 
 void PianoRollWindow::exportMidiClip()
 {
-	FileDialog exportDialog(this, tr("Export clip"), "",
+	// Custom (PtH-LMMS): start in the folder of the project file
+	const QString projectFile = Engine::getSong()->projectFileName();
+	FileDialog exportDialog(this, tr("Export clip"),
+		projectFile.isEmpty() ? ConfigManager::inst()->userProjectsDir() : QFileInfo(projectFile).absolutePath(),
 		tr("XML clip file (*.xpt *.xptz)"));
 
 	auto layout = dynamic_cast<QGridLayout*>(exportDialog.layout());
