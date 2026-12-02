@@ -49,8 +49,8 @@ QString recordingsDir()
 {
 	const QString project = Engine::getSong()->projectFileName();
 	return project.isEmpty()
-		? ConfigManager::inst()->userSamplesDir() + "Aufnahmen"
-		: QFileInfo(project).absolutePath() + "/Aufnahmen";
+		? ConfigManager::inst()->userSamplesDir() + "Recordings"
+		: QFileInfo(project).absolutePath() + "/Recordings";
 }
 
 QString safeName(QString name)
@@ -312,7 +312,7 @@ void LiveRecordingGui::finishRecording()
 	}
 	Engine::getSong()->setModified();
 	TextFloat::displayMessage(tr("Aufnahme"),
-		tr("%n Aufnahme(n) auf \"%1\" gespeichert (Ordner Aufnahmen).", "", static_cast<int>(created.size()))
+		tr("%n Aufnahme(n) auf \"%1\" gespeichert (Ordner Recordings).", "", static_cast<int>(created.size()))
 			.arg(track->name()), embed::getIconPixmap("record"), 4000);
 }
 
