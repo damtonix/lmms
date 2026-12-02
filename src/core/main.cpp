@@ -28,6 +28,7 @@
 #include "versioninfo.h"
 
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
 #include <QLocale>
 #include <QTimer>
@@ -57,6 +58,7 @@
 
 #include "MainApplication.h"
 #include "ConfigManager.h"
+#include "CrashHandler.h"
 #include "DataFile.h"
 #include "NotePlayHandle.h"
 #include "embed.h"
@@ -112,13 +114,6 @@ extern "C" _CRTIMP errno_t __cdecl freopen_s(FILE** _File,
 	const char *_Filename, const char *_Mode, FILE *_Stream);
 #endif
 
-// For qInstallMessageHandler
-void consoleMessageHandler(QtMsgType type,
-	const QMessageLogContext &context, const QString &msg)
-{
-    QByteArray localMsg = msg.toLocal8Bit();
-    fprintf(stderr, "%s\n", localMsg.constData());
-}
 #endif // LMMS_BUILD_WIN32
 
 
@@ -331,8 +326,8 @@ int main( int argc, char * * argv )
 			freopen_s(&fErr, "CONOUT$", "w", stderr);
 		}
 	}
-	// Make Qt's debug message handlers work
-	qInstallMessageHandler(consoleMessageHandler);
+	// Make Qt's debug message handlers work (Custom: CrashHandler also writes them to logs/lmms-session.log)
+	CrashHandler::install(LMMS_VERSION);
 #endif
 
 #if defined(LMMS_HAVE_SYS_PRCTL_H) && defined(PR_SET_CHILD_SUBREAPER)
@@ -681,6 +676,8 @@ int main( int argc, char * * argv )
 	}
 
 	ConfigManager::inst()->loadConfigFile(configFile);
+	// Custom (crash logs): <LMMS user folder>/logs
+	CrashHandler::setLogDirectory(QDir(ConfigManager::inst()->workingDir()).filePath("logs"));
 
 	// set language
 	QString pos = ConfigManager::inst()->value( "app", "language" );
