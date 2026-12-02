@@ -14,8 +14,12 @@
 
 #include <QDialog>
 
+class QComboBox;
 class QDoubleSpinBox;
+class QLabel;
+class QSpinBox;
 class QTableWidget;
+class QTabWidget;
 
 namespace lmms::gui
 {
@@ -35,12 +39,27 @@ private:
 	void fillFrequencies();
 	void fillTiming();
 	void markCurrentTempo();
+	void fillHarmonics();
+	void noteSelectionChanged();
+	void showHarmonicsFor(int note, int octave);
+	double noteFrequency(int note, int octave) const;
+	QString nearestNote(double hz, double* cents) const;
 	static void copySelection(QTableWidget* table);
 	static QTableWidget* createTable(QWidget* parent);
 
 	QDoubleSpinBox* m_tuning;
 	QTableWidget* m_frequencies;
 	QTableWidget* m_timing;
+	QTabWidget* m_tabs;
+	QWidget* m_harmonicsPage;
+	QComboBox* m_harmNote;
+	QSpinBox* m_harmOctave;
+	QDoubleSpinBox* m_harmHz;
+	QSpinBox* m_harmCount;
+	QLabel* m_harmInfo;
+	QTableWidget* m_harmonics;
+	bool m_hzFromNote = true;
+	bool m_settingHz = false;
 };
 
 } // namespace lmms::gui

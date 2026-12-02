@@ -12,6 +12,8 @@
 #include "ReferenceTablesDialog.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QClipboard>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
@@ -80,6 +82,7 @@ ReferenceTablesDialog::ReferenceTablesDialog(QWidget* parent)
 
 	const auto layout = new QVBoxLayout(this);
 	const auto tabs = new QTabWidget(this);
+	m_tabs = tabs;
 	layout->addWidget(tabs);
 
 	// --- frequencies ---
@@ -101,7 +104,61 @@ ReferenceTablesDialog::ReferenceTablesDialog(QWidget* parent)
 	m_frequencies = createTable(freqPage);
 	freqLayout->addWidget(m_frequencies);
 	tabs->addTab(freqPage, tr("Frequenzen (Hz)"));
-	connect(m_tuning, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &ReferenceTablesDialog::fillFrequencies);
+	connect(m_tuning, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] {
+		fillFrequencies();
+		if (m_hzFromNote) { noteSelectionChanged(); } else { fillHarmonics(); }
+	});
+	freqLayout->insertWidget(1, new QLabel(tr("Doppelklick auf einen Ton zeigt seine Obertöne."), freqPage));
+	connect(m_frequencies, &QTableWidget::cellDoubleClicked, this, [this](int row, int column) {
+		showHarmonicsFor(row, column);
+	});
+
+	// --- harmonics ---
+	const auto harmPage = new QWidget(tabs);
+	const auto harmLayout = new QVBoxLayout(harmPage);
+	const auto pickRow = new QHBoxLayout;
+	pickRow->addWidget(new QLabel(tr("Grundton:"), harmPage));
+	m_harmNote = new QComboBox(harmPage);
+	for (const auto name : NoteNames) { m_harmNote->addItem(name); }
+	pickRow->addWidget(m_harmNote);
+	pickRow->addWidget(new QLabel(tr("Oktave"), harmPage));
+	m_harmOctave = new QSpinBox(harmPage);
+	m_harmOctave->setRange(0, Octaves - 1);
+	pickRow->addWidget(m_harmOctave);
+	pickRow->addSpacing(12);
+	pickRow->addWidget(new QLabel(tr("oder Frequenz:"), harmPage));
+	m_harmHz = new QDoubleSpinBox(harmPage);
+	m_harmHz->setRange(1.0, 20000.0);
+	m_harmHz->setDecimals(2);
+	m_harmHz->setSuffix(" Hz");
+	m_harmHz->setKeyboardTracking(false);
+	pickRow->addWidget(m_harmHz);
+	pickRow->addSpacing(12);
+	pickRow->addWidget(new QLabel(tr("Teiltöne:"), harmPage));
+	m_harmCount = new QSpinBox(harmPage);
+	m_harmCount->setRange(2, 64);
+	m_harmCount->setValue(16);
+	pickRow->addWidget(m_harmCount);
+	pickRow->addStretch();
+	harmLayout->addLayout(pickRow);
+	m_harmInfo = new QLabel(harmPage);
+	m_harmInfo->setWordWrap(true);
+	harmLayout->addWidget(m_harmInfo);
+	m_harmonics = createTable(harmPage);
+	harmLayout->addWidget(m_harmonics);
+	tabs->addTab(harmPage, tr("Obertöne"));
+	m_harmonicsPage = harmPage;
+
+	// a bass default: E1 (lowest string of a 4-string bass)
+	m_harmNote->setCurrentIndex(4);
+	m_harmOctave->setValue(1);
+	connect(m_harmNote, qOverload<int>(&QComboBox::currentIndexChanged), this, &ReferenceTablesDialog::noteSelectionChanged);
+	connect(m_harmOctave, qOverload<int>(&QSpinBox::valueChanged), this, &ReferenceTablesDialog::noteSelectionChanged);
+	connect(m_harmHz, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] {
+		if (!m_settingHz) { m_hzFromNote = false; }
+		fillHarmonics();
+	});
+	connect(m_harmCount, qOverload<int>(&QSpinBox::valueChanged), this, &ReferenceTablesDialog::fillHarmonics);
 
 	// --- timing ---
 	const auto timePage = new QWidget(tabs);
@@ -119,6 +176,7 @@ ReferenceTablesDialog::ReferenceTablesDialog(QWidget* parent)
 	layout->addWidget(new QLabel(tr("Zellen markieren und Strg+C (oder Rechtsklick) kopiert die Werte."), this));
 
 	fillFrequencies();
+	noteSelectionChanged();
 	fillTiming();
 	markCurrentTempo();
 	connect(Engine::getSong(), &Song::tempoChanged, this, &ReferenceTablesDialog::markCurrentTempo);
@@ -239,6 +297,104 @@ void ReferenceTablesDialog::fillTiming()
 			item->setToolTip(QString("%1 BPM, %2 = %3 ms (%4 Hz)")
 				.arg(bpm).arg(QString(NoteLengths[col].name).replace('\n', ' '), formatNumber(ms), QString::number(1000.0 / ms, 'f', 3)));
 			m_timing->setItem(bpm - MinBpm, col, item);
+		}
+	}
+}
+
+
+double ReferenceTablesDialog::noteFrequency(int note, int octave) const
+{
+	const int distance = (octave - 4) * 12 + note - 9;
+	return m_tuning->value() * std::pow(2.0, distance / 12.0);
+}
+
+
+QString ReferenceTablesDialog::nearestNote(double hz, double* cents) const
+{
+	// semitones above C0 (LMMS key 0)
+	const double semis = 12.0 * std::log2(hz / m_tuning->value()) + 57.0;
+	const long key = std::lround(semis);
+	if (cents) { *cents = (semis - static_cast<double>(key)) * 100.0; }
+	const long cls = ((key % 12) + 12) % 12;
+	const long octave = (key - cls) / 12;
+	return QString(NoteNames[cls]).section(' ', 0, 0) + QString::number(octave);
+}
+
+
+void ReferenceTablesDialog::showHarmonicsFor(int note, int octave)
+{
+	m_harmNote->blockSignals(true);
+	m_harmOctave->blockSignals(true);
+	m_harmNote->setCurrentIndex(note);
+	m_harmOctave->setValue(octave);
+	m_harmNote->blockSignals(false);
+	m_harmOctave->blockSignals(false);
+	noteSelectionChanged();
+	m_tabs->setCurrentWidget(m_harmonicsPage);
+}
+
+
+void ReferenceTablesDialog::noteSelectionChanged()
+{
+	m_hzFromNote = true;
+	m_settingHz = true;
+	const double hz = noteFrequency(m_harmNote->currentIndex(), m_harmOctave->value());
+	if (std::abs(m_harmHz->value() - hz) > 1e-6) { m_harmHz->setValue(hz); } // fills via valueChanged
+	else { fillHarmonics(); }
+	m_settingHz = false;
+}
+
+
+void ReferenceTablesDialog::fillHarmonics()
+{
+	static const char* const Intervals[] = {"Prime", "kleine Sekunde", "große Sekunde", "kleine Terz", "große Terz",
+		"Quarte", "Tritonus", "Quinte", "kleine Sexte", "große Sexte", "kleine Septime", "große Septime"};
+
+	const double f0 = m_harmHz->value();
+	const int count = m_harmCount->value();
+	double rootCents = 0;
+	const QString root = nearestNote(f0, &rootCents);
+	m_harmInfo->setText(tr("Grundton %1 Hz (≈ %2%3). Teilton 1 ist der Grundton selbst, Teilton 2 der 1. Oberton usw. "
+		"Die Cent-Werte zeigen, wie weit der Oberton neben der nächsten gleichstufigen Note liegt "
+		"(z.B. Teilton 7 klingt etwa 31 Cent zu tief). Über 20 kHz ist ausgegraut.")
+		.arg(formatNumber(f0), root,
+			std::abs(rootCents) >= 0.5 ? QString(" %1%2 ct").arg(rootCents > 0 ? "+" : "").arg(rootCents, 0, 'f', 0) : QString()));
+
+	m_harmonics->clear();
+	m_harmonics->setRowCount(count);
+	m_harmonics->setColumnCount(6);
+	m_harmonics->setHorizontalHeaderLabels({tr("Teilton"), tr("Oberton"), tr("Frequenz (Hz)"), tr("Nächste Note"),
+		tr("Abweichung (Cent)"), tr("Intervall zum Grundton")});
+	m_harmonics->verticalHeader()->setVisible(false);
+
+	for (int n = 1; n <= count; ++n)
+	{
+		const double hz = f0 * n;
+		double cents = 0;
+		const QString note = nearestNote(hz, &cents);
+		const double exact = 12.0 * std::log2(static_cast<double>(n));
+		const long semis = std::lround(exact);
+		const long octaves = semis / 12;
+		const long cls = semis % 12;
+		QString interval;
+		if (n == 1) { interval = tr("Grundton"); }
+		else if (cls == 0) { interval = octaves == 1 ? tr("Oktave") : tr("%1 Oktaven").arg(octaves); }
+		else { interval = (octaves > 0 ? tr("%1 Okt. + ").arg(octaves) : QString()) + Intervals[cls]; }
+
+		const QStringList cells = {QString::number(n), n == 1 ? tr("–") : tr("%1.").arg(n - 1), formatNumber(hz), note,
+			QString("%1%2").arg(cents > 0.05 ? "+" : "").arg(cents, 0, 'f', 1), interval};
+		for (int col = 0; col < cells.size(); ++col)
+		{
+			const auto item = new QTableWidgetItem(cells[col]);
+			item->setTextAlignment((col == 5 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
+			if (hz > 20000.0) { item->setForeground(QColor(110, 110, 110)); }
+			if (n == 1 || cls == 0)
+			{
+				auto font = item->font();
+				font.setBold(true);
+				item->setFont(font);
+			}
+			m_harmonics->setItem(n - 1, col, item);
 		}
 	}
 }
