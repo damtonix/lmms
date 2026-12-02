@@ -264,6 +264,9 @@ Mixer::~Mixer()
 
 int Mixer::createChannel()
 {
+	// Custom (PtH-LMMS): the audio thread walks m_mixerChannels; growing the vector without the lock let it
+	// read freed memory (crash/hang now and then, e.g. when cloning a track creates its channel)
+	const auto guard = Engine::audioEngine()->requestChangesGuard();
 	const int index = m_mixerChannels.size();
 	// create new channel
 	m_mixerChannels.push_back( new MixerChannel( index, this ) );

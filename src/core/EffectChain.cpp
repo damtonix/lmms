@@ -31,6 +31,8 @@
 #include <algorithm>
 
 #include "AudioBuffer.h"
+#include "AudioEngine.h"
+#include "Engine.h"
 #include "Effect.h"
 #include "DummyEffect.h"
 
@@ -80,7 +82,9 @@ void EffectChain::loadSettings( const QDomElement & _this )
 {
 	clear();
 
-	// TODO This method should probably also lock the audio engine
+	// Custom (PtH-LMMS): the effects are created without the lock (plugins may take a while to load), but
+	// appended under it: the audio thread walks m_effects (crash/hang when e.g. a cloned track's mixer
+	// channel got the effects of the original while playing)
 
 	m_enabledModel.loadSettings( _this, "enabled" );
 
@@ -109,7 +113,10 @@ void EffectChain::loadSettings( const QDomElement & _this )
 				e = new DummyEffect( parentModel(), effectData );
 			}
 
-			m_effects.push_back( e );
+			{
+				const auto guard = Engine::audioEngine()->requestChangesGuard();
+				m_effects.push_back( e );
+			}
 			++fx_loaded;
 		}
 		node = node.nextSibling();
