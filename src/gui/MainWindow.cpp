@@ -69,6 +69,7 @@
 #include "PluginBrowser.h"
 #include "PluginFactory.h"
 #include "PluginView.h"
+#include "ReferenceTablesDialog.h"
 #include "ProjectJournal.h"
 #include "ProjectFilesDialog.h"
 #include "SnapshotDialog.h"
@@ -413,12 +414,13 @@ void MainWindow::finalize()
 		m_tools.push_back( ToolPlugin::instantiate( desc->name, /*this*/nullptr )
 						   ->createView(this) );
 	}
-	if( !m_toolsMenu->isEmpty() )
-	{
-		menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );
-		connect( m_toolsMenu, SIGNAL(triggered(QAction*)),
-					this, SLOT(showTool(QAction*)));
-	}
+	// Custom (PtH-LMMS): reference tables (note frequencies, note lengths in ms); the menu always exists now
+	if (!m_toolsMenu->isEmpty()) { m_toolsMenu->addSeparator(); }
+	m_toolsMenu->addAction(tr("Referenztabellen (Frequenzen, Timing)..."), this,
+		[this] { ReferenceTablesDialog::showDialog(this); });
+	menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );
+	connect( m_toolsMenu, SIGNAL(triggered(QAction*)),
+				this, SLOT(showTool(QAction*)));
 
 
 	// help-popup-menu
@@ -1484,7 +1486,10 @@ void MainWindow::timerEvent( QTimerEvent * _te)
 
 void MainWindow::showTool( QAction * _idx )
 {
-	PluginView * p = m_tools[m_toolsMenu->actions().indexOf( _idx )];
+	// Custom (PtH-LMMS): the menu also holds the separator and the reference tables entry
+	const auto index = m_toolsMenu->actions().indexOf(_idx);
+	if (index < 0 || index >= static_cast<int>(m_tools.size())) { return; }
+	PluginView * p = m_tools[index];
 	p->show();
 	p->parentWidget()->show();
 	p->setFocus();

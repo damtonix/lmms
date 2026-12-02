@@ -32,6 +32,7 @@ SET(LMMS_SRCS
 	gui/MixerView.cpp
 	gui/MixerTrackSync.cpp
 	gui/LiveRecordingGui.cpp
+	gui/ReferenceTablesDialog.cpp
 	gui/ModelView.cpp
 	gui/PeakControllerDialog.cpp
 	gui/PluginBrowser.cpp
