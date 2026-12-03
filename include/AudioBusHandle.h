@@ -137,6 +137,16 @@ private:
 		std::array<DuckCrossover, 2> first, second, lowAllpass; //!< per channel
 	} m_duckBand;
 
+	//! Custom (monitor sync): delays this bus while an audio input is monitored (see LiveRecorder)
+	struct SyncDelay
+	{
+		std::vector<float> left, right;
+		std::size_t pos = 0;
+		f_cnt_t tail = 0; //!< frames still to play out after the last input
+		//! in place, stride 1 (planar) or 2 (interleaved); false = nothing to output
+		bool process(float* l, float* r, std::size_t stride, f_cnt_t frames, f_cnt_t delay, bool hasInput);
+	} m_syncDelay;
+
 	volatile bool m_bufferUsage;
 
 	AudioBuffer m_buffer;

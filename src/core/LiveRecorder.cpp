@@ -87,6 +87,10 @@ std::atomic<int> LiveRecorder::s_synthTap{static_cast<int>(LiveRecorder::SynthTa
 std::atomic<bool> LiveRecorder::s_monitoring{true};
 std::atomic<bool> LiveRecorder::s_recording{false};
 std::atomic<long> LiveRecorder::s_deviceLatency{-1};
+std::atomic<long> LiveRecorder::s_deviceInputLatency{-1};
+std::atomic<bool> LiveRecorder::s_monitorSync{true};
+std::atomic<int> LiveRecorder::s_monitorSyncOffsetMs{0};
+std::atomic<f_cnt_t> LiveRecorder::s_syncDelay{0};
 std::vector<std::unique_ptr<SampleFrame[]>> LiveRecorder::s_chunks;
 f_cnt_t LiveRecorder::s_recorded = 0;
 std::vector<LiveRecorder::Segment> LiveRecorder::s_segments;
@@ -272,11 +276,25 @@ void LiveRecorder::processPeriod()
 		}
 		if (!produced) { std::fill(s_monitorBlock.begin(), s_monitorBlock.begin() + period, SampleFrame{}); }
 		s_monitorFrames = produced ? period : 0;
+
+		// Custom (monitor sync): the monitored input is late by the device's input latency plus what waits in
+		// the FIFO; everything else is delayed by that much
+		f_cnt_t sync = 0;
+		if (s_monitorSync && !Engine::getSong()->isExporting())
+		{
+			long input = s_deviceInputLatency;
+			if (input < 0) { input = static_cast<long>(period); }
+			const long manual = std::lround(s_monitorSyncOffsetMs * static_cast<double>(engine->outputSampleRate())
+				/ 1000.0);
+			sync = static_cast<f_cnt_t>(std::clamp<long>(std::lround(target) + input + manual, 0, MaxSyncDelay));
+		}
+		s_syncDelay = sync;
 	}
 	else
 	{
 		s_monitorFrames = 0;
 		s_fifoActive = false;
+		s_syncDelay = 0;
 	}
 
 	// recording

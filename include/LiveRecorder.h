@@ -80,6 +80,23 @@ public:
 	// --- audio device ---
 	//! round trip latency reported by the device (input + output), -1 = unknown (estimated from the period size)
 	static void setDeviceLatencyFrames(long frames) { s_deviceLatency = frames; }
+	//! Custom (monitor sync): input latency alone, -1 = unknown (estimated as one period)
+	static void setDeviceInputLatencyFrames(long frames) { s_deviceInputLatency = frames; }
+
+	// --- Custom (monitor sync): while the input is monitored, everything else is delayed by the monitoring
+	//     delay, so that the monitored input (e.g. a TB-03) sounds together with the beat ---
+	static void setMonitorSync(bool on) { s_monitorSync = on; }
+	static bool monitorSync() { return s_monitorSync; }
+	static void setMonitorSyncOffsetMs(int ms) { s_monitorSyncOffsetMs = ms; }
+	static int monitorSyncOffsetMs() { return s_monitorSyncOffsetMs; }
+	//! the current delay of everything except the monitored input, 0 = off (computed every period)
+	static f_cnt_t syncDelayFrames() { return s_syncDelay.load(std::memory_order_relaxed); }
+	//! the bus of this track carries the monitored input (it delays only its own clips, not the input)
+	static bool isMonitoredTrack(const Track* track)
+	{
+		return track != nullptr && track == s_armed.load() && s_monitoring && s_armedInstrument.load() == nullptr;
+	}
+	static constexpr f_cnt_t MaxSyncDelay = 16384;
 
 	// --- audio engine thread ---
 	//! once per period, after Song::processNextBuffer (engine change mutex is held)
@@ -102,6 +119,10 @@ private:
 	static std::atomic<bool> s_monitoring;
 	static std::atomic<bool> s_recording;
 	static std::atomic<long> s_deviceLatency;
+	static std::atomic<long> s_deviceInputLatency;
+	static std::atomic<bool> s_monitorSync;
+	static std::atomic<int> s_monitorSyncOffsetMs;
+	static std::atomic<f_cnt_t> s_syncDelay;
 
 	// engine thread only (and the GUI under the engine's change mutex)
 	static std::vector<std::unique_ptr<SampleFrame[]>> s_chunks;

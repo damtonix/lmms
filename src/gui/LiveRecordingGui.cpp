@@ -133,6 +133,8 @@ LiveRecordingGui::LiveRecordingGui()
 {
 	LiveRecorder::setMonitoring(ConfigManager::inst()->value(ConfigSection, "monitor", "1").toInt() != 0);
 	LiveRecorder::setManualOffsetMs(ConfigManager::inst()->value(ConfigSection, "offsetms", "0").toInt());
+	LiveRecorder::setMonitorSync(ConfigManager::inst()->value(ConfigSection, "monitorsync", "1").toInt() != 0);
+	LiveRecorder::setMonitorSyncOffsetMs(ConfigManager::inst()->value(ConfigSection, "syncoffsetms", "0").toInt());
 	LiveRecorder::setSynthTap(static_cast<LiveRecorder::SynthTap>(
 		std::clamp(ConfigManager::inst()->value(ConfigSection, "synthtap", "0").toInt(), 0, 2)));
 	connect(Engine::getSong(), &Song::playbackStateChanged, this, &LiveRecordingGui::playbackStateChanged);
@@ -235,7 +237,32 @@ void LiveRecordingGui::showOptionsMenu(QWidget* button, bool instrument)
 		LiveRecorder::setMonitoring(on);
 		ConfigManager::inst()->setValue(ConfigSection, "monitor", on ? "1" : "0");
 	});
-	const double sr = Engine::audioEngine()->outputSampleRate();
+	// Custom (monitor sync): the beat waits for the monitored input
+	const double sampleRate = Engine::audioEngine()->outputSampleRate();
+	const auto syncMs = std::lround(LiveRecorder::syncDelayFrames() * 1000.0 / sampleRate);
+	auto sync = menu.addAction(LiveRecorder::syncDelayFrames() > 0
+		? tr("Song beim Mith\xc3\xb6ren verz\xc3\xb6gern, damit der Eingang im Takt klingt (jetzt %1 ms)").arg(syncMs)
+		: tr("Song beim Mith\xc3\xb6ren verz\xc3\xb6gern, damit der Eingang im Takt klingt"));
+	sync->setCheckable(true);
+	sync->setChecked(LiveRecorder::monitorSync());
+	connect(sync, &QAction::toggled, this, [](bool on) {
+		LiveRecorder::setMonitorSync(on);
+		ConfigManager::inst()->setValue(ConfigSection, "monitorsync", on ? "1" : "0");
+	});
+	menu.addAction(tr("Mith\xc3\xb6r-Verz\xc3\xb6gerung korrigieren... (%1 ms)")
+		.arg(LiveRecorder::monitorSyncOffsetMs()), this, [button] {
+		bool ok = false;
+		const int ms = QInputDialog::getInt(button, tr("Mith\xc3\xb6r-Verz\xc3\xb6gerung"),
+			tr("Der Song wird automatisch um die Eingangs-Verz\xc3\xb6gerung nach hinten geschoben.\n"
+				"Klingt der Eingang (z.B. TB-03) immer noch zu sp\xc3\xa4t: Wert erh\xc3\xb6hen.\n"
+				"Klingt er zu fr\xc3\xbch: Wert verringern (negativ).\n\nKorrektur in ms:"),
+			LiveRecorder::monitorSyncOffsetMs(), -500, 500, 1, &ok);
+		if (!ok) { return; }
+		LiveRecorder::setMonitorSyncOffsetMs(ms);
+		ConfigManager::inst()->setValue(ConfigSection, "syncoffsetms", QString::number(ms));
+	});
+	menu.addSeparator();
+	const double sr = sampleRate;
 	menu.addAction(tr("Latenzausgleich... (jetzt %1 ms)")
 		.arg(std::lround(LiveRecorder::latencyFrames() * 1000.0 / sr)), this, [this, button] {
 		bool ok = false;

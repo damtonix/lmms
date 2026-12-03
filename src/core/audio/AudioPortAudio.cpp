@@ -182,15 +182,17 @@ AudioPortAudio::AudioPortAudio(bool& successful, AudioEngine* engine)
 		{
 			LiveRecorder::setDeviceLatencyFrames(
 				static_cast<long>((info->inputLatency + info->outputLatency) * sampleRate));
+			LiveRecorder::setDeviceInputLatencyFrames(static_cast<long>(info->inputLatency * sampleRate));
 		}
 	}
-	else { LiveRecorder::setDeviceLatencyFrames(-1); }
+	else { LiveRecorder::setDeviceLatencyFrames(-1); LiveRecorder::setDeviceInputLatencyFrames(-1); }
 }
 
 AudioPortAudio::~AudioPortAudio()
 {
 	stopProcessing();
 	LiveRecorder::setDeviceLatencyFrames(-1); // Custom (live recording)
+	LiveRecorder::setDeviceInputLatencyFrames(-1);
 	Pa_CloseStream(m_paStream);
 }
 

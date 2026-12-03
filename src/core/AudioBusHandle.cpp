@@ -148,6 +148,16 @@ void AudioBusHandle::doProcessing()
 		}
 	}
 
+	// Custom (monitor sync): while an input is monitored, everything else is delayed by the monitoring delay;
+	// on the monitoring track only its own clips, not the input
+	const f_cnt_t syncDelay = LiveRecorder::syncDelayFrames();
+	const bool monitorBus = LiveRecorder::isMonitoredTrack(m_track);
+	if (monitorBus && (syncDelay > 0 || m_syncDelay.tail > 0))
+	{
+		float* frames = m_buffer.interleavedBuffer().asSampleFrames().data()->data();
+		if (m_syncDelay.process(frames, frames + 1, 2, fpp, syncDelay, m_bufferUsage)) { m_bufferUsage = true; }
+	}
+
 	// Custom (live recording): the monitored audio input plays through the armed track
 	if (LiveRecorder::addMonitor(m_track, m_buffer.interleavedBuffer().asSampleFrames().data(), fpp))
 	{
@@ -261,9 +271,16 @@ void AudioBusHandle::doProcessing()
 
 	// handle effects
 	const bool anyOutputAfterEffects = processEffects();
-	if (anyOutputAfterEffects || m_bufferUsage)
+	bool output = anyOutputAfterEffects || m_bufferUsage;
+	if (output) { applyDucking(fpp); }
+	// Custom (monitor sync): see above
+	if (!monitorBus && (syncDelay > 0 || m_syncDelay.tail > 0))
 	{
-		applyDucking(fpp);
+		output = m_syncDelay.process(m_buffer.buffer(0).data(), m_buffer.buffer(1).data(), 1, fpp, syncDelay, output);
+		if (output) { m_buffer.updateAllSilenceFlags(); }
+	}
+	if (output)
+	{
 		// Custom (synth recording): what this track sends to its mixer channel
 		LiveRecorder::tapTrack(m_track, LiveRecorder::SynthTap::TrackFx, m_buffer.buffer(0).data(),
 			m_buffer.buffer(1).data(), fpp);
@@ -272,6 +289,41 @@ void AudioBusHandle::doProcessing()
 		m_bufferUsage = false;
 	}
 }
+
+
+bool AudioBusHandle::SyncDelay::process(float* l, float* r, std::size_t stride, f_cnt_t frames, f_cnt_t delay,
+	bool hasInput)
+{
+	if (delay == 0)
+	{
+		tail = 0;
+		return hasInput;
+	}
+	if (!hasInput && tail == 0) { return false; }
+	constexpr std::size_t Size = 2 * LiveRecorder::MaxSyncDelay;
+	if (left.empty()) { left.assign(Size, 0.f); right.assign(Size, 0.f); }
+	else if (tail == 0)
+	{
+		// was idle: the ring still holds what was already played
+		std::fill(left.begin(), left.end(), 0.f);
+		std::fill(right.begin(), right.end(), 0.f);
+	}
+	for (f_cnt_t f = 0; f < frames; ++f)
+	{
+		float& inL = l[f * stride];
+		float& inR = r[f * stride];
+		left[pos] = hasInput ? inL : 0.f;
+		right[pos] = hasInput ? inR : 0.f;
+		const std::size_t read = (pos + Size - static_cast<std::size_t>(delay)) % Size;
+		inL = left[read];
+		inR = right[read];
+		pos = (pos + 1) % Size;
+	}
+	tail = hasInput ? delay : (tail > frames ? tail - frames : 0);
+	return true;
+}
+
+
 
 
 void DuckCrossover::set(double freq, double sampleRate)
