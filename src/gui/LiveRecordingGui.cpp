@@ -393,14 +393,18 @@ void LiveRecordingGui::finishRecording()
 
 SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
 {
-	const QString name = instrument->name() + " Rec";
-	// reuse the recording track of this instrument (also an older one that is still its child)
-	for (auto track : Engine::getSong()->tracks())
+	// every recording gets a new track (never reused, user's wish): "<synth> Rec", "<synth> Rec 2", ...
+	const QString baseName = instrument->name() + " Rec";
+	const auto isRecTrack = [&baseName](const Track* track) {
+		return dynamic_cast<const SampleTrack*>(track) != nullptr
+			&& (track->name() == baseName || track->name().startsWith(baseName + " "));
+	};
+	QString name = baseName;
+	for (int n = 2;; ++n)
 	{
-		if (auto sampleTrack = dynamic_cast<SampleTrack*>(track); sampleTrack && sampleTrack->name() == name)
-		{
-			return sampleTrack;
-		}
+		const auto& tracks = Engine::getSong()->tracks();
+		if (std::none_of(tracks.begin(), tracks.end(), [&name](const Track* t) { return t->name() == name; })) { break; }
+		name = QString("%1 %2").arg(baseName).arg(n);
 	}
 	auto songEditor = getGUI()->songEditor();
 	if (songEditor == nullptr || songEditor->m_editor == nullptr) { return nullptr; }
@@ -409,8 +413,8 @@ SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
 	auto view = tcv->createTrackView(sampleTrack);
 	sampleTrack->setName(name);
 
-	// a track of its own (not a child of the synth), right below the synth and its child tracks; it is a
-	// sibling of the synth, so it stays inside the group the synth may be in
+	// a track of its own (not a child of the synth), right below the synth, its child tracks and the earlier
+	// recordings of it; it is a sibling of the synth, so it stays inside the group the synth may be in
 	sampleTrack->setGroupId(instrument->groupId());
 	const auto isBelow = [instrument](const Track* track) {
 		for (auto parent = track->parentTrack(); parent != nullptr; parent = parent->parentTrack())
@@ -424,7 +428,8 @@ SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
 	for (int i = 0; i < views.size(); ++i)
 	{
 		if (views[i]->getTrack() == instrument) { target = i + 1; }
-		else if (target == i && views[i]->getTrack() != sampleTrack && isBelow(views[i]->getTrack())) { target = i + 1; }
+		else if (target == i && views[i]->getTrack() != sampleTrack
+			&& (isBelow(views[i]->getTrack()) || isRecTrack(views[i]->getTrack()))) { target = i + 1; }
 	}
 	if (view != nullptr && target >= 0)
 	{
