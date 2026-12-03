@@ -31,6 +31,8 @@
 #include <windows.h>
 #include <mmsystem.h>
 
+#include <mutex>
+
 #include "MidiClient.h"
 #include "MidiPort.h"
 
@@ -115,6 +117,13 @@ public:
 		return false;
 	}
 
+	// Custom (PtH-LMMS): re-read the devices, subscriptions (by device name) are kept
+	bool canRescanDevices() const override
+	{
+		return true;
+	}
+	void rescanDevices() override;
+
 
 private:// slots:
 	void updateDeviceList();
@@ -123,6 +132,11 @@ private:// slots:
 private:
 	void openDevices();
 	void closeDevices();
+	// Custom (rescan)
+	void openInputs();
+	void openOutputs();
+	void closeInputs();
+	void closeOutputs();
 
 	static void WINAPI CALLBACK inputCallback( HMIDIIN _hm, UINT _msg,
 						DWORD_PTR _inst,
@@ -130,6 +144,9 @@ private:
 							DWORD_PTR _param2 );
 	void handleInputEvent( HMIDIIN _hm, DWORD _ev );
 
+	// Custom (PtH-LMMS): the device maps are read by the input callback (WinMM thread) while a rescan
+	// changes them (GUI thread)
+	mutable std::mutex m_devicesMutex;
 	QMap<HMIDIIN, QString> m_inputDevices;
 	QMap<HMIDIOUT, QString> m_outputDevices;
 

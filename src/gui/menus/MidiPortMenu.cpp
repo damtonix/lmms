@@ -25,6 +25,15 @@
 
 #include "MidiPortMenu.h"
 
+#include <QCursor>
+#include <QTimer>
+
+#include "AudioEngine.h"
+#include "Engine.h"
+#include "MidiClient.h"
+#include "TextFloat.h"
+#include "embed.h"
+
 namespace lmms::gui
 {
 
@@ -62,6 +71,12 @@ void MidiPortMenu::modelChanged()
 
 void MidiPortMenu::activatedPort( QAction * _item )
 {
+	if (_item->data().toString() == "rescan")
+	{
+		// (later: the rescan rebuilds this menu, which deletes the triggered action)
+		QTimer::singleShot(0, [] { rescanDevices(); });
+		return;
+	}
 	if( m_mode == MidiPort::Mode::Input )
 	{
 		castModel<MidiPort>()->subscribeReadablePort( _item->text(),
@@ -90,6 +105,43 @@ void MidiPortMenu::updateMenu()
 		a->setCheckable( true );
 		a->setChecked( it.value() );
 	}
+	// Custom (PtH-LMMS): find a device that was plugged in or switched on after the start
+	const auto client = Engine::audioEngine()->midiClient();
+	if (client != nullptr && client->canRescanDevices())
+	{
+		if (map.isEmpty())
+		{
+			addAction(tr("(kein MIDI-Ger\xc3\xa4t gefunden)"))->setEnabled(false);
+		}
+		addSeparator();
+		auto rescan = addAction(embed::getIconPixmap("reload"), tr("MIDI-Ger\xc3\xa4te neu einlesen"));
+		rescan->setData("rescan");
+	}
+}
+
+
+
+
+void MidiPortMenu::rescanDevices()
+{
+	const auto client = Engine::audioEngine()->midiClient();
+	if (client == nullptr) { return; }
+	if (!client->canRescanDevices())
+	{
+		TextFloat::displayMessage(tr("MIDI-Ger\xc3\xa4te"),
+			tr("Dieser MIDI-Treiber aktualisiert die Ger\xc3\xa4teliste selbst."),
+			embed::getIconPixmap("midi_tab"), 3000);
+		return;
+	}
+	client->rescanDevices();
+	const auto inputs = client->readablePorts();
+	const auto outputs = client->writablePorts();
+	const auto list = [](const QStringList& names) {
+		return names.isEmpty() ? tr("keine") : names.join(", ");
+	};
+	TextFloat::displayMessage(tr("MIDI-Ger\xc3\xa4te neu eingelesen"),
+		tr("Eing\xc3\xa4nge: %1\nAusg\xc3\xa4nge: %2").arg(list(inputs), list(outputs)),
+		embed::getIconPixmap("midi_tab"), 5000);
 }
 
 

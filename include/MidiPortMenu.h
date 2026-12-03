@@ -44,6 +44,9 @@ public:
 	~MidiPortMenu() override = default;
 
 
+	//! Custom (PtH-LMMS): re-read the MIDI devices (after plugging one in) and show what was found
+	static void rescanDevices();
+
 public slots:
 	void updateMenu();
 

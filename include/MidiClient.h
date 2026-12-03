@@ -81,6 +81,16 @@ public:
 		return QStringList();
 	}
 
+	// Custom (PtH-LMMS): re-read the list of MIDI devices (e.g. after plugging one in), keeping the
+	// subscriptions of devices that are still or again there; false = the driver cannot do that
+	virtual bool canRescanDevices() const
+	{
+		return false;
+	}
+	virtual void rescanDevices()
+	{
+	}
+
 	// return name of port which specified MIDI event came from
 	virtual QString sourcePortName( const MidiEvent & ) const
 	{

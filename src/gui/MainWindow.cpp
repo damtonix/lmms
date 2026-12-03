@@ -23,6 +23,9 @@
  */
 
 #include "MainWindow.h"
+#include "AudioEngine.h"
+#include "MidiClient.h"
+#include "MidiPortMenu.h"
 
 #include <algorithm>
 
@@ -418,6 +421,12 @@ void MainWindow::finalize()
 	if (!m_toolsMenu->isEmpty()) { m_toolsMenu->addSeparator(); }
 	m_toolsMenu->addAction(tr("Referenztabellen (Frequenzen, Timing)..."), this,
 		[this] { ReferenceTablesDialog::showDialog(this); });
+	// Custom (PtH-LMMS): re-read the MIDI devices (after plugging one in)
+	if (Engine::audioEngine()->midiClient() && Engine::audioEngine()->midiClient()->canRescanDevices())
+	{
+		m_toolsMenu->addAction(embed::getIconPixmap("reload"), tr("MIDI-Ger\xc3\xa4te neu einlesen"), this,
+			[] { MidiPortMenu::rescanDevices(); });
+	}
 	menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );
 	connect( m_toolsMenu, SIGNAL(triggered(QAction*)),
 				this, SLOT(showTool(QAction*)));

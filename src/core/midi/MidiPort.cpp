@@ -290,6 +290,7 @@ void MidiPort::saveSettings( QDomDocument& doc, QDomElement& thisElement )
 				rp += it.key() + ",";
 			}
 		}
+		for (const auto& missing : m_missingReadable) { rp += missing + ","; } // Custom
 		// cut off comma
 		if( rp.length() > 0 )
 		{
@@ -308,6 +309,7 @@ void MidiPort::saveSettings( QDomDocument& doc, QDomElement& thisElement )
 				wp += it.key() + ",";
 			}
 		}
+		for (const auto& missing : m_missingWritable) { wp += missing + ","; } // Custom
 		// cut off comma
 		if( wp.length() > 0 )
 		{
@@ -346,6 +348,12 @@ void MidiPort::loadSettings( const QDomElement& thisElement )
 				subscribeReadablePort( it.key() );
 			}
 		}
+		// Custom: connected devices that are not there right now
+		m_missingReadable.clear();
+		for (const auto& name : rp)
+		{
+			if (!name.isEmpty() && !m_readablePorts.contains(name)) { m_missingReadable.push_back(name); }
+		}
 		emit readablePortsChanged();
 	}
 
@@ -358,6 +366,12 @@ void MidiPort::loadSettings( const QDomElement& thisElement )
 			{
 				subscribeWritablePort( it.key() );
 			}
+		}
+		// Custom: connected devices that are not there right now
+		m_missingWritable.clear();
+		for (const auto& name : wp)
+		{
+			if (!name.isEmpty() && !m_writablePorts.contains(name)) { m_missingWritable.push_back(name); }
 		}
 		emit writablePortsChanged();
 	}
@@ -377,6 +391,7 @@ void MidiPort::loadSettings( const QDomElement& thisElement )
 
 void MidiPort::subscribeReadablePort( const QString& port, bool subscribe )
 {
+	m_missingReadable.removeAll(port); // Custom
 	m_readablePorts[port] = subscribe;
 
 	// make sure, MIDI-port is configured for input
@@ -393,6 +408,7 @@ void MidiPort::subscribeReadablePort( const QString& port, bool subscribe )
 
 void MidiPort::subscribeWritablePort( const QString& port, bool subscribe )
 {
+	m_missingWritable.removeAll(port); // Custom
 	m_writablePorts[port] = subscribe;
 
 	// make sure, MIDI-port is configured for output
@@ -456,8 +472,8 @@ void MidiPort::updateMidiPortMode()
 
 void MidiPort::updateReadablePorts()
 {
-	// first save all selected ports
-	QStringList selectedPorts;
+	// first save all selected ports (Custom: and the connected ones that were missing)
+	QStringList selectedPorts = m_missingReadable;
 	for( Map::ConstIterator it = m_readablePorts.begin(); it != m_readablePorts.end(); ++it )
 	{
 		if( it.value() )
@@ -467,11 +483,20 @@ void MidiPort::updateReadablePorts()
 	}
 
 	m_readablePorts.clear();
-	const QStringList& wp = m_midiClient->readablePorts();
+	const QStringList& ports = m_midiClient->readablePorts();
 	// now insert new ports and restore selections
-	for (const auto& port : wp)
+	for (const auto& port : ports)
 	{
 		m_readablePorts[port] = (selectedPorts.indexOf(port) != -1);
+	}
+
+	// Custom: a connected device that is back gets connected again, one that went away is remembered
+	const QStringList wasMissing = m_missingReadable;
+	m_missingReadable.clear();
+	for (const auto& port : selectedPorts)
+	{
+		if (!m_readablePorts.contains(port)) { m_missingReadable.push_back(port); }
+		else if (wasMissing.contains(port)) { subscribeReadablePort(port, true); }
 	}
 
 	emit readablePortsChanged();
@@ -482,8 +507,8 @@ void MidiPort::updateReadablePorts()
 
 void MidiPort::updateWritablePorts()
 {
-	// first save all selected ports
-	QStringList selectedPorts;
+	// first save all selected ports (Custom: and the connected ones that were missing)
+	QStringList selectedPorts = m_missingWritable;
 	for( Map::ConstIterator it = m_writablePorts.begin(); it != m_writablePorts.end(); ++it )
 	{
 		if( it.value() )
@@ -493,11 +518,20 @@ void MidiPort::updateWritablePorts()
 	}
 
 	m_writablePorts.clear();
-	const QStringList & wp = m_midiClient->writablePorts();
+	const QStringList& ports = m_midiClient->writablePorts();
 	// now insert new ports and restore selections
-	for (const auto& port : wp)
+	for (const auto& port : ports)
 	{
 		m_writablePorts[port] = (selectedPorts.indexOf(port) != -1);
+	}
+
+	// Custom: a connected device that is back gets connected again, one that went away is remembered
+	const QStringList wasMissing = m_missingWritable;
+	m_missingWritable.clear();
+	for (const auto& port : selectedPorts)
+	{
+		if (!m_writablePorts.contains(port)) { m_missingWritable.push_back(port); }
+		else if (wasMissing.contains(port)) { subscribeWritablePort(port, true); }
 	}
 
 	emit writablePortsChanged();

@@ -26,6 +26,9 @@
 
 #ifdef LMMS_HAVE_WINMM
 
+#include "AudioEngine.h" // Custom (rescan)
+#include "Engine.h"
+
 
 namespace lmms
 {
@@ -197,6 +200,7 @@ void MidiWinMM::handleInputEvent( HMIDIIN hm, DWORD ev )
 	const MidiEventTypes cmdtype = static_cast<MidiEventTypes>( cmd & 0xf0 );
 	const int chan = cmd & 0x0f;
 
+	const auto lock = std::lock_guard{m_devicesMutex}; // Custom (rescan)
 	const QString d = m_inputDevices.value( hm );
 	if( d.isEmpty() || !m_inputSubs.contains( d ) )
 	{
@@ -242,29 +246,32 @@ void MidiWinMM::updateDeviceList()
 
 
 
+void MidiWinMM::rescanDevices()
+{
+	// Custom (PtH-LMMS). The subscriptions go by device name and are kept: a device that is (again) there
+	// keeps them. Inputs are reopened without the engine lock (closing waits for running input callbacks,
+	// which may need the engine), outputs under it (the audio thread sends to them).
+	closeInputs();
+	{
+		const auto guard = Engine::audioEngine()->requestChangesGuard();
+		closeOutputs();
+		openOutputs();
+	}
+	openInputs();
+
+	emit readablePortsChanged();
+	emit writablePortsChanged();
+}
+
+
+
+
 void MidiWinMM::closeDevices()
 {
 	m_inputSubs.clear();
 	m_outputSubs.clear();
-
-	QMapIterator<HMIDIIN, QString> i( m_inputDevices );
-
-	HMIDIIN hInDev;
-	while( i.hasNext() )
-	{
-		hInDev = i.next().key();
-		midiInReset( hInDev );
-		midiInClose( hInDev );
-	}
-
-	QMapIterator<HMIDIOUT, QString> o( m_outputDevices );
-	while( o.hasNext() )
-	{
-		midiOutClose( o.next().key() );
-	}
-
-	m_inputDevices.clear();
-	m_outputDevices.clear();
+	closeInputs();
+	closeOutputs();
 }
 
 
@@ -272,7 +279,47 @@ void MidiWinMM::closeDevices()
 
 void MidiWinMM::openDevices()
 {
-	m_inputDevices.clear();
+	openInputs();
+	openOutputs();
+}
+
+
+
+
+void MidiWinMM::closeInputs()
+{
+	// take the map first: closing waits for running input callbacks (which lock the mutex)
+	QMap<HMIDIIN, QString> inputDevices;
+	{
+		const auto lock = std::lock_guard{m_devicesMutex};
+		inputDevices.swap(m_inputDevices);
+	}
+	for (auto it = inputDevices.begin(); it != inputDevices.end(); ++it)
+	{
+		midiInReset(it.key());
+		midiInClose(it.key());
+	}
+}
+
+
+
+
+void MidiWinMM::closeOutputs()
+{
+	for (auto it = m_outputDevices.begin(); it != m_outputDevices.end(); ++it)
+	{
+		midiOutClose(it.key());
+	}
+	m_outputDevices.clear();
+}
+
+
+
+
+void MidiWinMM::openInputs()
+{
+	// open all, publish the map, then start: callbacks only see a complete map
+	QMap<HMIDIIN, QString> inputDevices;
 	for( unsigned int i = 0; i < midiInGetNumDevs(); ++i )
 	{
 		MIDIINCAPSW c;
@@ -283,11 +330,21 @@ void MidiWinMM::openDevices()
 							CALLBACK_FUNCTION );
 		if( res == MMSYSERR_NOERROR )
 		{
-			m_inputDevices[hm] = QString::fromWCharArray(c.szPname);
-			midiInStart( hm );
+			inputDevices[hm] = QString::fromWCharArray(c.szPname);
 		}
 	}
+	{
+		const auto lock = std::lock_guard{m_devicesMutex};
+		m_inputDevices = inputDevices;
+	}
+	for (auto it = inputDevices.begin(); it != inputDevices.end(); ++it) { midiInStart(it.key()); }
+}
 
+
+
+
+void MidiWinMM::openOutputs()
+{
 	m_outputDevices.clear();
 	for( unsigned int i = 0; i < midiOutGetNumDevs(); ++i )
 	{

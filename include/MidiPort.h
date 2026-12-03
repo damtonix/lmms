@@ -198,6 +198,10 @@ private:
 
 	Map m_readablePorts;
 	Map m_writablePorts;
+	// Custom (PtH-LMMS): connected devices that are not there right now (switched off, unplugged); they are
+	// saved with the project and connected again as soon as they show up (MIDI device rescan)
+	QStringList m_missingReadable;
+	QStringList m_missingWritable;
 
 
 	friend class gui::ControllerConnectionDialog;
