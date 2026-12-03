@@ -25,6 +25,8 @@
 #include "SampleClipView.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -460,8 +462,13 @@ void SampleClipView::paintEvent( QPaintEvent * pe )
 		SampleThumbnailRenderer::visualize(param, p);
 	}
 
-	QString name = PathUtil::cleanName(m_clip->m_sample.sampleFile());
-	paintTextLabel(name, p);
+	// Custom (live recording): recordings (files in a "Recordings"/"Aufnahmen" folder) get no name label
+	const QString sampleFile = m_clip->m_sample.sampleFile();
+	const QString folder = QFileInfo(sampleFile).dir().dirName();
+	if (folder != "Recordings" && folder != "Aufnahmen")
+	{
+		paintTextLabel(PathUtil::cleanName(sampleFile), p);
+	}
 	paintLinkMarker(p);
 	// Custom: on top of the label, so the handles are always reachable
 	if (!fixedClips()) { paintFades(p, c.lightness() > 110); }

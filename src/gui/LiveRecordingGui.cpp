@@ -37,6 +37,8 @@
 #include "Song.h"
 #include "SongEditor.h"
 #include "TextFloat.h"
+#include "TrackContainerView.h"
+#include "TrackView.h"
 #include "embed.h"
 
 namespace lmms::gui
@@ -392,10 +394,10 @@ void LiveRecordingGui::finishRecording()
 SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
 {
 	const QString name = instrument->name() + " Rec";
-	// reuse the recording track below this instrument
-	for (auto child : instrument->childTracks())
+	// reuse the recording track of this instrument (also an older one that is still its child)
+	for (auto track : Engine::getSong()->tracks())
 	{
-		if (auto sampleTrack = dynamic_cast<SampleTrack*>(child); sampleTrack && sampleTrack->name() == name)
+		if (auto sampleTrack = dynamic_cast<SampleTrack*>(track); sampleTrack && sampleTrack->name() == name)
 		{
 			return sampleTrack;
 		}
@@ -404,10 +406,32 @@ SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
 	if (songEditor == nullptr || songEditor->m_editor == nullptr) { return nullptr; }
 	auto tcv = songEditor->m_editor;
 	auto sampleTrack = static_cast<SampleTrack*>(Track::create(Track::Type::Sample, Engine::getSong()));
-	tcv->createTrackView(sampleTrack);
+	auto view = tcv->createTrackView(sampleTrack);
 	sampleTrack->setName(name);
-	instrument->setCollapsed(false);
-	tcv->assignTrackToGroup(sampleTrack, instrument->uid());
+
+	// a track of its own (not a child of the synth), right below the synth and its child tracks; it is a
+	// sibling of the synth, so it stays inside the group the synth may be in
+	sampleTrack->setGroupId(instrument->groupId());
+	const auto isBelow = [instrument](const Track* track) {
+		for (auto parent = track->parentTrack(); parent != nullptr; parent = parent->parentTrack())
+		{
+			if (parent == instrument) { return true; }
+		}
+		return false;
+	};
+	const auto& views = tcv->trackViews();
+	int target = -1;
+	for (int i = 0; i < views.size(); ++i)
+	{
+		if (views[i]->getTrack() == instrument) { target = i + 1; }
+		else if (target == i && views[i]->getTrack() != sampleTrack && isBelow(views[i]->getTrack())) { target = i + 1; }
+	}
+	if (view != nullptr && target >= 0)
+	{
+		// adjacent moves (like dragging a track)
+		for (int j = views.indexOf(view); j > target; --j) { tcv->moveTrackView(view, j - 1); }
+	}
+	tcv->realignTracks();
 	return sampleTrack;
 }
 
