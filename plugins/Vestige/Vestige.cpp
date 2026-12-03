@@ -26,6 +26,8 @@
 
 #include <QDomElement>
 #include <QDropEvent>
+
+#include <algorithm>
 #include <QGridLayout>
 #include <QMdiArea>
 #include <QMenu>
@@ -231,6 +233,11 @@ void VestigeInstrument::loadSettings( const QDomElement & _this )
 
 			knobFModel[i] = new FloatModel( 0.0f, 0.0f, 1.0f, 0.01f, this, QString::number(i) );
 			knobFModel[i]->loadSettings(_this, paramStr.data());
+			// Custom: readable name for "automate last moved control" (see pluginParameterChanged)
+			if (s_dumpValues.size() > 1 && !s_dumpValues.at(1).trimmed().isEmpty())
+			{
+				knobFModel[i]->setProperty("pthLabel", s_dumpValues.at(1).trimmed());
+			}
 
 			if( !( knobFModel[ i ]->isAutomated() || knobFModel[ i ]->controllerConnection() ) )
 			{
@@ -261,6 +268,11 @@ void VestigeInstrument::ensureKnobModels()
 		const QStringList values = dump[paramStr.data()].split(":");
 		const float value = values.size() > 2 ? LocaleHelper::toFloat(values.at(2)) : 0.0f;
 		knobFModel[i] = new FloatModel(value, 0.0f, 1.0f, 0.01f, this, QString::number(i));
+		// the model's name is its index (used by setParameter): keep the readable name as a property
+		if (values.size() > 1 && !values.at(1).trimmed().isEmpty())
+		{
+			knobFModel[i]->setProperty("pthLabel", values.at(1).trimmed());
+		}
 		connect(knobFModel[i], &FloatModel::dataChanged, this,
 			[this, i]() { setParameter(knobFModel[i]); }, Qt::DirectConnection);
 	}
@@ -271,18 +283,33 @@ void VestigeInstrument::pluginParameterChanged(int index, float value)
 {
 	Q_UNUSED(value) // the model is not synced: its 0.01 steps would round the plugin's value
 	if (m_plugin == nullptr) { return; }
-	ensureKnobModels();
-	if (knobFModel == nullptr || index < 0 || index >= paramCount) { return; }
-	auto model = knobFModel[index];
-	// the model's name is its index (used by setParameter): keep the readable name as a property
-	if (!model->property("pthLabel").isValid())
+	if (m_inParameterChanged)
 	{
-		const QStringList values = m_plugin->parameterDump().value("param" + QString::number(index)).split(":");
-		if (values.size() > 1 && !values.at(1).trimmed().isEmpty())
+		// arrived while the plugin was asked for its parameters (event loop of waitForMessage)
+		if (std::find(m_pendingParameterChanges.begin(), m_pendingParameterChanges.end(), index)
+			== m_pendingParameterChanges.end())
 		{
-			model->setProperty("pthLabel", values.at(1).trimmed());
+			m_pendingParameterChanges.push_back(index);
 		}
+		return;
 	}
+	m_inParameterChanged = true;
+	ensureKnobModels(); // the only call that waits for the plugin (once)
+	m_pendingParameterChanges.insert(m_pendingParameterChanges.begin(), index);
+	while (!m_pendingParameterChanges.empty())
+	{
+		const int next = m_pendingParameterChanges.front();
+		m_pendingParameterChanges.erase(m_pendingParameterChanges.begin());
+		handleParameterChanged(next);
+	}
+	m_inParameterChanged = false;
+}
+
+
+void VestigeInstrument::handleParameterChanged(int index)
+{
+	if (m_plugin == nullptr || knobFModel == nullptr || index < 0 || index >= paramCount) { return; }
+	auto model = knobFModel[index];
 	AutomationTrack::noteTouched(model);
 
 	// automation wins: while an automation clip of this control plays, a change made inside the plugin

@@ -29,6 +29,8 @@
 
 #include <QMutex>
 
+#include <vector>
+
 #include "Instrument.h"
 #include "InstrumentView.h"
 #include "SubWindow.h"
@@ -85,6 +87,11 @@ private:
 	void ensureKnobModels();
 	//! Custom: the plugin changed a parameter (its GUI, MIDI learn of a hardware controller)
 	void pluginParameterChanged(int index, float value);
+	void handleParameterChanged(int index);
+	//! Custom: asking the plugin waits and runs the event loop, which delivers the next change: those are
+	//! queued here instead of nesting (crash: stack overflow after duplicating a track, 2026-12-03)
+	bool m_inParameterChanged = false;
+	std::vector<int> m_pendingParameterChanges;
 
 
 	VstPlugin * m_plugin;
