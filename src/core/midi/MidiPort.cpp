@@ -246,9 +246,15 @@ void MidiPort::flushOutQueue()
 		auto& running = m_runningOutNotes[channel][key];
 		if (e.type() == MidiNoteOn && e.velocity() > 0)
 		{
-			// the key still sounds (overlapping notes): end it first, so the new note starts cleanly
-			if (running > 0) { m_midiClient->processOutEvent(MidiEvent(MidiNoteOff, channel, key, 0), queued.time, this); }
-			if (running < 255) { ++running; }
+			// the key still sounds (overlapping notes of the same pitch): it is held on, like a tie/slide on a
+			// TB-303 style synth (2026-12-03: retriggering broke the TB-03 slides); it ends with the last note-off.
+			// Notes that only touch (end == start) are not affected: their note-off is sorted first.
+			if (running > 0)
+			{
+				if (running < 255) { ++running; }
+				continue;
+			}
+			running = 1;
 			m_midiClient->processOutEvent(e, queued.time, this);
 		}
 		else
