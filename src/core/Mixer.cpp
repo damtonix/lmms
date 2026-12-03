@@ -23,6 +23,7 @@
  */
 
 #include "Mixer.h"
+#include "LiveRecorder.h" // Custom (synth recording)
 
 #include <QDomElement>
 
@@ -218,6 +219,8 @@ void MixerChannel::doProcessing()
 			CpuTimeProbe probe(&m_cpuTime); // Custom
 			m_stillRunning = m_fxChain.processAudioBuffer(m_buffer);
 		}
+		// Custom (synth recording): the channel of an armed instrument track, after its effects and fader
+		LiveRecorder::tapMixerChannel(m_channelIndex, m_buffer.buffer(0).data(), m_buffer.buffer(1).data(), fpp, v);
 
 		const auto peakSamples = SampleFrame{m_buffer.absPeakValue(0), m_buffer.absPeakValue(1)};
 		m_peakLeft = std::max(m_peakLeft, peakSamples[0] * v);

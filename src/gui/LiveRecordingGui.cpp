@@ -29,11 +29,13 @@
 #include "ConfigManager.h"
 #include "Engine.h"
 #include "GuiApplication.h"
+#include "InstrumentTrack.h"
 #include "LiveRecorder.h"
 #include "MainWindow.h"
 #include "SampleClip.h"
 #include "SampleTrack.h"
 #include "Song.h"
+#include "SongEditor.h"
 #include "TextFloat.h"
 #include "embed.h"
 
@@ -81,8 +83,28 @@ bool writeWav(const QString& path, const std::vector<SampleFrame>& frames, sampl
 	return written == static_cast<sf_count_t>(frames.size());
 }
 
-QString tooltipFor(bool armed)
+QString synthTapName(LiveRecorder::SynthTap tap)
 {
+	switch (tap)
+	{
+	case LiveRecorder::SynthTap::Raw: return LiveRecordingGui::tr("roh, ohne Effekte");
+	case LiveRecorder::SynthTap::TrackFx: return LiveRecordingGui::tr("mit Spur-Effekten");
+	case LiveRecorder::SynthTap::Mixer: return LiveRecordingGui::tr("mit Mixer-Kanal");
+	}
+	return {};
+}
+
+QString tooltipFor(bool armed, bool instrument)
+{
+	if (instrument)
+	{
+		return (armed
+			? LiveRecordingGui::tr("Synth-Aufnahme scharf (%1): Mit dem roten Aufnahmeknopf im Song-Editor "
+				"l\xc3\xa4uft der Song, du spielst live und h\xc3\xb6rst alles wie immer. Der Synth wird als Sample "
+				"auf eine Sample-Spur unter dieser Spur aufgenommen.")
+			: LiveRecordingGui::tr("Synth dieser Spur als Sample aufnehmen (%1). Rechtsklick: mit oder ohne Effekte"))
+			.arg(synthTapName(LiveRecorder::synthTap()));
+	}
 	QString tip = armed
 		? LiveRecordingGui::tr("Aufnahme scharf (experimentell): Der Eingang ist auf dieser Spur zu h\xc3\xb6ren. "
 			"Mit dem roten Aufnahmeknopf im Song-Editor l\xc3\xa4uft der Song und der Eingang wird hier aufgenommen.")
@@ -109,11 +131,13 @@ LiveRecordingGui::LiveRecordingGui()
 {
 	LiveRecorder::setMonitoring(ConfigManager::inst()->value(ConfigSection, "monitor", "1").toInt() != 0);
 	LiveRecorder::setManualOffsetMs(ConfigManager::inst()->value(ConfigSection, "offsetms", "0").toInt());
+	LiveRecorder::setSynthTap(static_cast<LiveRecorder::SynthTap>(
+		std::clamp(ConfigManager::inst()->value(ConfigSection, "synthtap", "0").toInt(), 0, 2)));
 	connect(Engine::getSong(), &Song::playbackStateChanged, this, &LiveRecordingGui::playbackStateChanged);
 }
 
 
-void LiveRecordingGui::setArmed(SampleTrack* track)
+void LiveRecordingGui::setArmed(Track* track)
 {
 	if (m_armed == track) { return; }
 	if (m_armed) { disconnect(m_armed, nullptr, this, nullptr); }
@@ -126,12 +150,12 @@ void LiveRecordingGui::setArmed(SampleTrack* track)
 			emit armedChanged();
 		});
 	}
-	LiveRecorder::setArmedTrack(track);
+	LiveRecorder::setArmedTrack(track, dynamic_cast<InstrumentTrack*>(track));
 	emit armedChanged();
 }
 
 
-QToolButton* LiveRecordingGui::createArmButton(SampleTrack* track, QWidget* parent)
+QToolButton* LiveRecordingGui::createArmButton(Track* track, QWidget* parent)
 {
 	auto button = new QToolButton(parent);
 	button->setObjectName("recordArmButton");
@@ -144,11 +168,12 @@ QToolButton* LiveRecordingGui::createArmButton(SampleTrack* track, QWidget* pare
 		"QToolButton:hover { color: #c06060; }"
 		"QToolButton:checked { color: #ff4040; }");
 
-	const QPointer<SampleTrack> guard(track);
-	const auto update = [button, guard] {
+	const QPointer<Track> guard(track);
+	const bool instrument = dynamic_cast<InstrumentTrack*>(track) != nullptr;
+	const auto update = [button, guard, instrument] {
 		const bool armed = guard && instance()->armedTrack() == guard;
 		button->setChecked(armed);
-		button->setToolTip(tooltipFor(armed));
+		button->setToolTip(tooltipFor(armed, instrument));
 	};
 	update();
 	connect(instance(), &LiveRecordingGui::armedChanged, button, update);
@@ -163,16 +188,44 @@ QToolButton* LiveRecordingGui::createArmButton(SampleTrack* track, QWidget* pare
 		instance()->setArmed(instance()->armedTrack() == guard ? nullptr : guard.data());
 		update();
 	});
-	connect(button, &QToolButton::customContextMenuRequested, button, [button] {
-		instance()->showOptionsMenu(button);
+	connect(button, &QToolButton::customContextMenuRequested, button, [button, instrument, update] {
+		instance()->showOptionsMenu(button, instrument);
+		update();
 	});
 	return button;
 }
 
 
-void LiveRecordingGui::showOptionsMenu(QWidget* button)
+void LiveRecordingGui::showOptionsMenu(QWidget* button, bool instrument)
 {
 	QMenu menu(button);
+	if (instrument)
+	{
+		// Custom (synth recording): which signal of the synth is recorded (heard is always everything)
+		menu.addSection(tr("Aufnehmen (h\xc3\xb6ren tust du immer alles)"));
+		const std::pair<LiveRecorder::SynthTap, QString> taps[] = {
+			{LiveRecorder::SynthTap::Raw, tr("Roh: nur der Synth, ohne Effekte (vor VOL/PAN)")},
+			{LiveRecorder::SynthTap::TrackFx, tr("Mit Spur-Effekten (FX-Kette der Spur, VOL/PAN)")},
+			{LiveRecorder::SynthTap::Mixer, tr("Mit Mixer-Kanal (inkl. Mixer-Effekte und Fader; "
+				"alles, was auf dem Kanal liegt)")},
+		};
+		for (const auto& [tap, label] : taps)
+		{
+			auto action = menu.addAction(label);
+			action->setCheckable(true);
+			action->setChecked(LiveRecorder::synthTap() == tap);
+			action->setEnabled(!LiveRecorder::isRecording());
+			const auto value = tap;
+			connect(action, &QAction::triggered, this, [value] {
+				LiveRecorder::setSynthTap(value);
+				ConfigManager::inst()->setValue(ConfigSection, "synthtap", QString::number(static_cast<int>(value)));
+			});
+		}
+		menu.addSeparator();
+		menu.addAction(tr("Aufnahmeordner: %1").arg(QDir::toNativeSeparators(recordingsDir())))->setEnabled(false);
+		menu.exec(QCursor::pos());
+		return;
+	}
 	auto monitor = menu.addAction(tr("Eingang mith\xc3\xb6ren (\xc3\xbc" "ber die scharfe Spur)"));
 	monitor->setCheckable(true);
 	monitor->setChecked(LiveRecorder::monitoring());
@@ -212,11 +265,11 @@ bool LiveRecordingGui::startRecording()
 	{
 		QMessageBox::information(parent, tr("Aufnahme"),
 			tr("Keine Spur ist f\xc3\xbcr die Aufnahme scharf geschaltet.\n\n"
-				"Klicke im Kopf einer Sample-Spur auf den kleinen Punkt \xe2\x97\x8f (wird rot), "
-				"dann auf den Aufnahmeknopf."));
+				"Klicke im Kopf einer Sample-Spur (Audio-Eingang) oder einer Instrumentspur (Synth) auf den "
+				"kleinen Punkt \xe2\x97\x8f (wird rot), dann auf den Aufnahmeknopf."));
 		return false;
 	}
-	if (!LiveRecorder::captureAvailable())
+	if (!LiveRecorder::armedIsInstrument() && !LiveRecorder::captureAvailable())
 	{
 		QMessageBox::warning(parent, tr("Aufnahme"),
 			tr("Der Audio-Treiber liefert keinen Eingang.\n\n"
@@ -244,8 +297,28 @@ void LiveRecordingGui::finishRecording()
 {
 	if (!LiveRecorder::isRecording()) { return; }
 	const auto take = LiveRecorder::stop();
-	SampleTrack* track = m_armed;
-	if (track == nullptr || take.stream.empty() || take.segments.empty()) { return; }
+	if (m_armed == nullptr || take.stream.empty() || take.segments.empty()) { return; }
+	// Custom (synth recording): an armed instrument records onto a sample track below it
+	const auto instrument = dynamic_cast<InstrumentTrack*>(m_armed.data());
+	const auto sourceName = m_armed->name();
+	bool peakChecked = false;
+	SampleTrack* track = nullptr;
+	if (instrument == nullptr) { track = dynamic_cast<SampleTrack*>(m_armed.data()); }
+	else
+	{
+		// only create the track if something was played
+		float peak = 0;
+		for (const auto& frame : take.stream) { peak = std::max({peak, std::abs(frame[0]), std::abs(frame[1])}); }
+		if (peak < 1e-4f)
+		{
+			QMessageBox::information(getGUI()->mainWindow(), tr("Aufnahme"),
+				tr("Der Synth von \"%1\" war w\xc3\xa4hrend der Aufnahme still, es wurde nichts angelegt.").arg(sourceName));
+			return;
+		}
+		peakChecked = true;
+		track = targetTrackFor(instrument);
+	}
+	if (track == nullptr) { return; }
 
 	const float framesPerTick = Engine::framesPerTick(take.sampleRate);
 	const auto stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss");
@@ -279,7 +352,7 @@ void LiveRecordingGui::finishRecording()
 		anySignal = true;
 
 		++takeNumber;
-		QString file = QString("%1 %2").arg(safeName(track->name()), stamp);
+		QString file = QString("%1 %2").arg(safeName(instrument ? sourceName + " Rec" : track->name()), stamp);
 		if (take.segments.size() > 1) { file += QString(" Take %1").arg(takeNumber); }
 		const QString path = dir + "/" + file + ".wav";
 		if (!writeWav(path, audio, take.sampleRate))
@@ -303,7 +376,7 @@ void LiveRecordingGui::finishRecording()
 		}
 	}
 
-	if (!anySignal)
+	if (!anySignal && !peakChecked)
 	{
 		QMessageBox::information(getGUI()->mainWindow(), tr("Aufnahme"),
 			tr("Am Eingang kam nur Stille an, es wurde nichts angelegt.\n\n"
@@ -314,6 +387,28 @@ void LiveRecordingGui::finishRecording()
 	TextFloat::displayMessage(tr("Aufnahme"),
 		tr("%n Aufnahme(n) auf \"%1\" gespeichert (Ordner Recordings).", "", static_cast<int>(created.size()))
 			.arg(track->name()), embed::getIconPixmap("record"), 4000);
+}
+
+SampleTrack* LiveRecordingGui::targetTrackFor(InstrumentTrack* instrument)
+{
+	const QString name = instrument->name() + " Rec";
+	// reuse the recording track below this instrument
+	for (auto child : instrument->childTracks())
+	{
+		if (auto sampleTrack = dynamic_cast<SampleTrack*>(child); sampleTrack && sampleTrack->name() == name)
+		{
+			return sampleTrack;
+		}
+	}
+	auto songEditor = getGUI()->songEditor();
+	if (songEditor == nullptr || songEditor->m_editor == nullptr) { return nullptr; }
+	auto tcv = songEditor->m_editor;
+	auto sampleTrack = static_cast<SampleTrack*>(Track::create(Track::Type::Sample, Engine::getSong()));
+	tcv->createTrackView(sampleTrack);
+	sampleTrack->setName(name);
+	instrument->setCollapsed(false);
+	tcv->assignTrackToGroup(sampleTrack, instrument->uid());
+	return sampleTrack;
 }
 
 } // namespace lmms::gui

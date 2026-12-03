@@ -20,6 +20,7 @@
 #include "AudioDevice.h"
 #include "AudioEngine.h"
 #include "Engine.h"
+#include "InstrumentTrack.h"
 #include "Song.h"
 
 namespace lmms
@@ -70,9 +71,19 @@ float hermite(float xm1, float x0, float x1, float x2, float t)
 
 bool s_fifoActive = false;
 std::atomic<int> s_manualOffsetMs{0};
+
+// Custom (synth recording): the armed instrument's signal of the current period, written by the tap while
+// rendering (worker thread) and appended at the start of the next period (engine thread)
+std::vector<SampleFrame> s_tapBlock;
+f_cnt_t s_tapFrames = 0;
+bool s_tapPending = false;          // this period is recorded: append s_tapBlock at the next period
+std::atomic<bool> s_tapActive{false};
+std::atomic<int> s_tapMixerChannel{-1};
 }
 
 std::atomic<const Track*> LiveRecorder::s_armed{nullptr};
+std::atomic<InstrumentTrack*> LiveRecorder::s_armedInstrument{nullptr};
+std::atomic<int> LiveRecorder::s_synthTap{static_cast<int>(LiveRecorder::SynthTap::Raw)};
 std::atomic<bool> LiveRecorder::s_monitoring{true};
 std::atomic<bool> LiveRecorder::s_recording{false};
 std::atomic<long> LiveRecorder::s_deviceLatency{-1};
@@ -84,10 +95,11 @@ std::vector<SampleFrame> LiveRecorder::s_monitorBlock;
 f_cnt_t LiveRecorder::s_monitorFrames = 0;
 
 
-void LiveRecorder::setArmedTrack(const Track* track)
+void LiveRecorder::setArmedTrack(const Track* track, InstrumentTrack* instrument)
 {
 	const auto guard = Engine::audioEngine()->requestChangesGuard();
 	s_armed = track;
+	s_armedInstrument = instrument;
 }
 
 
@@ -149,8 +161,10 @@ LiveRecorder::Take LiveRecorder::stop()
 		std::copy_n(s_chunks[chunk].get(), n, take.stream.begin() + done);
 		done += n;
 	}
+	flushTap(); // the last rendered period
 	take.segments = std::move(s_segments);
-	take.latencyFrames = latencyFrames();
+	// the synth signal is rendered in sync with the song: no device latency to compensate
+	take.latencyFrames = s_armedInstrument.load() != nullptr ? 0 : latencyFrames();
 	take.sampleRate = Engine::audioEngine()->outputSampleRate();
 	s_chunks.clear();
 	s_segments.clear();
@@ -175,15 +189,30 @@ void LiveRecorder::append(const SampleFrame* frames, f_cnt_t count)
 }
 
 
+void LiveRecorder::flushTap()
+{
+	s_tapActive = false;
+	if (!s_tapPending) { return; }
+	s_tapPending = false;
+	append(s_tapBlock.data(), s_tapFrames);
+}
+
+
 void LiveRecorder::processPeriod()
 {
 	const auto engine = Engine::audioEngine();
 	const f_cnt_t period = engine->framesPerPeriod();
 	const SampleFrame* input = engine->inputBuffer();
 	const f_cnt_t inputFrames = engine->inputBufferFrames();
+	const auto instrument = s_armedInstrument.load();
 
-	// monitoring: through the drift compensating FIFO, one period per period
-	if (s_armed.load() != nullptr && s_monitoring)
+	// Custom (synth recording): the previous period's synth signal, in sync with its segment
+	if (s_recording) { flushTap(); }
+	else { s_tapPending = false; s_tapActive = false; }
+
+	// monitoring: through the drift compensating FIFO, one period per period (not for an instrument, it is
+	// heard as always)
+	if (s_armed.load() != nullptr && s_monitoring && instrument == nullptr)
 	{
 		if (!s_fifoActive) { resetMonitorFifo(); s_fifoActive = true; }
 		for (f_cnt_t i = 0; i < inputFrames; ++i) { s_ring[s_written++ % RingFrames] = input[i]; }
@@ -262,7 +291,47 @@ void LiveRecorder::processPeriod()
 		s_segments.push_back({tick, s_recorded});
 	}
 	s_expectedTick = tick + period / static_cast<double>(Engine::framesPerTick());
-	append(input, inputFrames);
+	if (instrument != nullptr)
+	{
+		// filled by tapTrack / tapMixerChannel while this period renders (stays silent if the track is quiet)
+		if (s_tapBlock.size() < static_cast<std::size_t>(period)) { s_tapBlock.resize(period); }
+		std::fill(s_tapBlock.begin(), s_tapBlock.begin() + period, SampleFrame{});
+		s_tapFrames = period;
+		s_tapPending = true;
+		s_tapMixerChannel = instrument->mixerChannelModel()->value();
+		s_tapActive = true;
+	}
+	else
+	{
+		append(input, inputFrames);
+	}
+}
+
+
+void LiveRecorder::tapTrack(const Track* track, SynthTap point, const float* left, const float* right,
+	f_cnt_t frames)
+{
+	if (!s_tapActive.load(std::memory_order_relaxed) || track == nullptr || track != s_armed.load()
+		|| static_cast<int>(point) != s_synthTap.load()) { return; }
+	const f_cnt_t n = std::min(frames, s_tapFrames);
+	for (f_cnt_t i = 0; i < n; ++i) { s_tapBlock[i] = SampleFrame(left[i], right[i]); }
+}
+
+
+void LiveRecorder::tapTrack(const Track* track, SynthTap point, const SampleFrame* frames, f_cnt_t count)
+{
+	if (!s_tapActive.load(std::memory_order_relaxed) || track == nullptr || track != s_armed.load()
+		|| static_cast<int>(point) != s_synthTap.load()) { return; }
+	std::copy_n(frames, std::min(count, s_tapFrames), s_tapBlock.begin());
+}
+
+
+void LiveRecorder::tapMixerChannel(int channel, const float* left, const float* right, f_cnt_t frames, float gain)
+{
+	if (!s_tapActive.load(std::memory_order_relaxed) || channel != s_tapMixerChannel.load()
+		|| s_synthTap.load() != static_cast<int>(SynthTap::Mixer)) { return; }
+	const f_cnt_t n = std::min(frames, s_tapFrames);
+	for (f_cnt_t i = 0; i < n; ++i) { s_tapBlock[i] = SampleFrame(left[i] * gain, right[i] * gain); }
 }
 
 

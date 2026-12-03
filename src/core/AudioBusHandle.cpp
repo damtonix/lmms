@@ -156,6 +156,10 @@ void AudioBusHandle::doProcessing()
 
 	if (m_bufferUsage)
 	{
+		// Custom (synth recording): the raw instrument signal, before volume/pan and effects
+		LiveRecorder::tapTrack(m_track, LiveRecorder::SynthTap::Raw,
+			m_buffer.interleavedBuffer().asSampleFrames().data(), fpp);
+
 		// PlayHandle buffers were written to the temporary interleaved buffer
 		auto buffer = m_buffer.interleavedBuffer();
 
@@ -260,6 +264,9 @@ void AudioBusHandle::doProcessing()
 	if (anyOutputAfterEffects || m_bufferUsage)
 	{
 		applyDucking(fpp);
+		// Custom (synth recording): what this track sends to its mixer channel
+		LiveRecorder::tapTrack(m_track, LiveRecorder::SynthTap::TrackFx, m_buffer.buffer(0).data(),
+			m_buffer.buffer(1).data(), fpp);
 		// TODO: improve the flow here - convert to pull model
 		Engine::mixer()->mixToChannel(m_buffer, m_nextMixerChannel); // send output to mixer
 		m_bufferUsage = false;

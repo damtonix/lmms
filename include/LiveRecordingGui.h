@@ -18,6 +18,8 @@
 
 #include "SampleTrack.h"
 
+namespace lmms { class InstrumentTrack; }
+
 class QToolButton;
 class QWidget;
 
@@ -30,14 +32,15 @@ class LiveRecordingGui : public QObject
 public:
 	static LiveRecordingGui* instance();
 
-	//! the small record-arm button in the header of a sample track
-	static QToolButton* createArmButton(SampleTrack* track, QWidget* parent);
+	//! the small record-arm button in the header of a sample track (records the audio input) or of an
+	//! instrument track (Custom: records its synth into a sample track below it)
+	static QToolButton* createArmButton(Track* track, QWidget* parent);
 
 	//! called by the record button of the song editor: false = do not start playing
 	bool startRecording();
 
-	SampleTrack* armedTrack() const { return m_armed; }
-	void setArmed(SampleTrack* track);
+	Track* armedTrack() const { return m_armed; }
+	void setArmed(Track* track);
 
 signals:
 	void armedChanged();
@@ -46,9 +49,11 @@ private:
 	LiveRecordingGui();
 	void playbackStateChanged();
 	void finishRecording();
-	void showOptionsMenu(QWidget* button);
+	void showOptionsMenu(QWidget* button, bool instrument);
+	//! the sample track that gets the recording of this instrument (created below it if needed)
+	SampleTrack* targetTrackFor(InstrumentTrack* instrument);
 
-	QPointer<SampleTrack> m_armed;
+	QPointer<Track> m_armed;
 };
 
 } // namespace lmms::gui

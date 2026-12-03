@@ -27,6 +27,7 @@
 namespace lmms
 {
 
+class InstrumentTrack;
 class Track;
 
 class LMMS_EXPORT LiveRecorder
@@ -48,8 +49,20 @@ public:
 		sample_rate_t sampleRate = 0;
 	};
 
+	//! Custom (synth recording): what is recorded when an instrument track is armed
+	enum class SynthTap
+	{
+		Raw,        //!< the instrument output, before the track's volume/pan and effects
+		TrackFx,    //!< what the track sends to its mixer channel (volume/pan + track effects)
+		Mixer       //!< the output of the track's mixer channel (mixer effects + fader, includes other senders)
+	};
+
 	// --- GUI thread ---
-	static void setArmedTrack(const Track* track);
+	//! a sample track (records the audio input) or an instrument track (records its synth)
+	static void setArmedTrack(const Track* track, InstrumentTrack* instrument = nullptr);
+	static bool armedIsInstrument() { return s_armedInstrument.load() != nullptr; }
+	static void setSynthTap(SynthTap tap) { s_synthTap = static_cast<int>(tap); }
+	static SynthTap synthTap() { return static_cast<SynthTap>(s_synthTap.load()); }
 	static const Track* armedTrack() { return s_armed.load(); }
 	static void setMonitoring(bool on) { s_monitoring = on; }
 	static bool monitoring() { return s_monitoring; }
@@ -73,11 +86,19 @@ public:
 	static void processPeriod();
 	//! add the monitored input to the buffer of the bus of this track; true if something was added
 	static bool addMonitor(const Track* track, SampleFrame* buffer, f_cnt_t frames);
+	//! Custom (synth recording): signal of a track's bus (raw before volume/pan, or what goes to the mixer)
+	static void tapTrack(const Track* track, SynthTap point, const float* left, const float* right, f_cnt_t frames);
+	static void tapTrack(const Track* track, SynthTap point, const SampleFrame* frames, f_cnt_t count);
+	//! Custom (synth recording): output of a mixer channel after its effects, before the fader (gain)
+	static void tapMixerChannel(int channel, const float* left, const float* right, f_cnt_t frames, float gain);
 
 private:
 	static void append(const SampleFrame* frames, f_cnt_t count);
+	static void flushTap();
 
 	static std::atomic<const Track*> s_armed;
+	static std::atomic<InstrumentTrack*> s_armedInstrument;
+	static std::atomic<int> s_synthTap;
 	static std::atomic<bool> s_monitoring;
 	static std::atomic<bool> s_recording;
 	static std::atomic<long> s_deviceLatency;

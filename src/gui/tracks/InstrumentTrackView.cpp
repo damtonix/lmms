@@ -23,6 +23,7 @@
  */
 
 #include "InstrumentTrackView.h"
+#include "LiveRecordingGui.h" // Custom (synth recording)
 
 #include <ranges>
 
@@ -195,6 +196,15 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 	layout->addWidget(m_cpuMeter, 0, Qt::AlignVCenter);
 	layout->addSpacing(2);
 	if (m_automateButton) { layout->addWidget(m_automateButton, 0, Qt::AlignVCenter); }
+	// Custom (synth recording): arm this instrument to record its synth as a sample (song editor only)
+	if (!tcv->fixedClips())
+	{
+		layout->addWidget(LiveRecordingGui::createArmButton(_it, getTrackSettingsWidget()), 0, Qt::AlignVCenter);
+		if (!ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt())
+		{
+			m_tlb->setFixedWidth(m_tlb->width() - 16);
+		}
+	}
 	masterLayout->addLayout(layout);
 	masterLayout->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 
