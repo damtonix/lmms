@@ -22,6 +22,7 @@
 
 #include "MidiTriggerDialog.h"
 
+#include <cmath>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -51,6 +52,8 @@
 #include "Engine.h"
 #include "MidiClient.h"
 #include "MidiTriggerMap.h"
+#include "SampleTrack.h"
+#include "Mixer.h"
 #include "Track.h"
 #include "TextFloat.h"
 #include "Song.h"
@@ -704,6 +707,97 @@ private:
 
 
 
+//! Alt + trigger selects channels/tracks, then any MIDI knob or fader (no trigger pad) sets their volume.
+//! The selection lives as long as Alt is held.
+class VolumeSelector
+{
+public:
+	static bool altHeld()
+	{
+		return QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier;
+	}
+
+	static void clear()
+	{
+		s_models.clear();
+		MidiTriggerMap::instance()->setForwardKnobs(false);
+	}
+
+	static void select(BoolModel* target)
+	{
+		FloatModel* volume = volumeFor(target);
+		if (volume && std::ranges::none_of(s_models, [volume](const auto& m) { return m == volume; }))
+		{
+			s_models.emplace_back(volume);
+		}
+		MidiTriggerMap::instance()->setForwardKnobs(!s_models.empty());
+
+		QStringList names;
+		for (const auto& entry : MidiTriggerMap::instance()->entries())
+		{
+			if (entry.target && std::ranges::any_of(s_models, [&](const auto& m) { return m == volumeFor(entry.target); }))
+			{
+				names << MidiTriggerMap::targetName(entry.target).remove(QObject::tr(" stumm"));
+			}
+		}
+		names.removeDuplicates();
+		show(QObject::tr("Lautst\xc3\xa4rke"), volume == nullptr ? QObject::tr("Dieses Ziel hat keine Lautst\xc3\xa4rke.")
+			: QObject::tr("%1\nAlt halten und einen MIDI-Regler drehen.").arg(names.join(", ")));
+	}
+
+	static void knobMoved(int /*channel*/, int /*controller*/, int value)
+	{
+		if (!altHeld()) { clear(); return; } // Alt released without us seeing it (other window)
+		std::erase_if(s_models, [](const auto& m) { return m.isNull(); });
+		QStringList lines;
+		for (const auto& model : s_models)
+		{
+			const float v = model->minValue() + (model->maxValue() - model->minValue()) * value / 127.f;
+			model->setValue(v);
+			// mixer faders are linear 0..2 (1 = 0 dB): show dB; track volumes are percent
+			const float now = model->value();
+			const QString text = model->maxValue() <= 2.f
+				? (now <= 0.f ? QString("-\xe2\x88\x9e dB") : QString("%1 dB").arg(20.f * std::log10(now), 0, 'f', 1))
+				: QString("%1 %").arg(now, 0, 'f', 0);
+			lines << QString("%1: %2").arg(model->fullDisplayName(), text);
+		}
+		if (!lines.isEmpty()) { show(QObject::tr("Lautst\xc3\xa4rke"), lines.join("\n")); }
+	}
+
+private:
+	//! The volume that belongs to a mute target: the mixer channel's fader, for a track the fader of its own
+	//! mixer channel (else the track volume)
+	static FloatModel* volumeFor(BoolModel* target)
+	{
+		const auto where = MidiTriggerMap::locate(target);
+		if (!where) { return nullptr; }
+		const auto [kind, index] = *where;
+		Mixer* mixer = Engine::mixer();
+		if (kind == MidiTriggerMap::TargetKind::MixerChannelMute) { return &mixer->mixerChannel(index)->m_volumeModel; }
+
+		Track* track = kind == MidiTriggerMap::TargetKind::SongTrackMute ? Engine::getSong()->tracks()[index]
+			: Engine::patternStore()->tracks()[index];
+		for (int i = 1; i < static_cast<int>(mixer->numChannels()); ++i)
+		{
+			if (mixer->mixerChannel(i)->m_ownerUid == track->uid()) { return &mixer->mixerChannel(i)->m_volumeModel; }
+		}
+		if (auto it = dynamic_cast<InstrumentTrack*>(track)) { return it->volumeModel(); }
+		if (auto st = dynamic_cast<SampleTrack*>(track)) { return st->volumeModel(); }
+		return nullptr;
+	}
+
+	static void show(const QString& title, const QString& text)
+	{
+		static QPointer<TextFloat> s_float;
+		if (s_float) { s_float->setText(text); s_float->setVisibilityTimeOut(1500); return; }
+		s_float = TextFloat::displayMessage(title, text, embed::getIconPixmap("master_volume"), 1500);
+	}
+
+	static inline std::vector<QPointer<FloatModel>> s_models;
+};
+
+
+
 class TriggerKeyFilter : public QObject
 {
 public:
@@ -716,9 +810,10 @@ public:
 		{
 			// letting go of Ctrl ends the variant selection
 			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Control) { VariantSwitcher::clear(); }
+			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) { VolumeSelector::clear(); }
 			return false;
 		}
-		if (type == QEvent::ApplicationDeactivate) { VariantSwitcher::clear(); return false; }
+		if (type == QEvent::ApplicationDeactivate) { VariantSwitcher::clear(); VolumeSelector::clear(); return false; }
 		if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride) { return false; }
 		if (!watched->isWidgetType()) { return false; }
 
@@ -753,6 +848,20 @@ public:
 			return true;
 		}
 
+		// Alt + assigned key: select its channel for the volume knob (wins over menu mnemonics like Alt+F)
+		if (mods == Qt::AltModifier && MidiTriggerMap::isSupportedKey(keyEvent->key()) && keyIsAssigned(keyEvent->key()))
+		{
+			if (type == QEvent::ShortcutOverride) { event->accept(); return true; }
+			if (!keyEvent->isAutoRepeat())
+			{
+				for (const auto& e : MidiTriggerMap::instance()->entries())
+				{
+					if (e.key == keyEvent->key() && e.target) { VolumeSelector::select(e.target); }
+				}
+			}
+			return true;
+		}
+
 		const int key = plainTriggerKey(keyEvent);
 		if (key == 0 || !keyIsAssigned(key)) { return false; }
 
@@ -780,10 +889,12 @@ void MidiTriggerDialog::installKeyHandler()
 	qApp->installEventFilter(s_filter);
 	// a MIDI trigger fired while Ctrl is held selects its tracks for switching clip variants (no toggle)
 	MidiTriggerMap::instance()->setSelectHandler([](BoolModel* target) {
-		if (!VariantSwitcher::ctrlHeld()) { return false; }
-		VariantSwitcher::select(target);
-		return true;
+		if (VariantSwitcher::ctrlHeld()) { VariantSwitcher::select(target); return true; }
+		// Alt held: the channel's volume follows the next MIDI knob
+		if (VolumeSelector::altHeld()) { VolumeSelector::select(target); return true; }
+		return false;
 	});
+	MidiTriggerMap::instance()->setKnobHandler(&VolumeSelector::knobMoved);
 }
 
 

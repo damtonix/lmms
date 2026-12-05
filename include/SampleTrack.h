@@ -86,6 +86,9 @@ public:
 signals:
 	void playingChanged();
 
+public:
+	FloatModel* volumeModel() { return &m_volumeModel; } // Custom (Alt + trigger volume)
+
 public slots:
 	void updateClips();
 	void setPlayingClips( bool isPlaying );

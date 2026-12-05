@@ -400,6 +400,21 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 		auto& last = m_lastValues[channel * MidiControllerCount + controller];
 		rising = last < PressThreshold && value >= PressThreshold;
 		last = value; // a release (value 0) only re-arms the trigger
+
+		// Custom: Alt mode - every other knob / fader (not a trigger pad) goes to the GUI (volume of the selection)
+		if (m_forwardKnobs && !m_learning && m_knobHandler)
+		{
+			const bool isTrigger = std::ranges::any_of(m_entries, [&](const Entry& e) {
+				return e.controller == controller && (e.channel == 0 || e.channel == channel + 1);
+			});
+			if (!isTrigger)
+			{
+				QMetaObject::invokeMethod(this, [this, channel, controller, value] {
+					if (m_knobHandler) { m_knobHandler(channel + 1, controller, value); }
+				}, Qt::QueuedConnection);
+				return;
+			}
+		}
 		if (!rising) { return; }
 
 		if (!m_learning)

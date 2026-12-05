@@ -24,6 +24,7 @@
 
 #include "MixerChannelView.h"
 #include "MidiTriggerDialog.h"
+#include "MuteRecorder.h"
 
 #include <QCheckBox>
 #include <QFont>
@@ -213,6 +214,15 @@ void MixerChannelView::contextMenuEvent(QContextMenuEvent*)
 	contextMenu->addAction(
 		embed::getIconPixmap("cancel"), tr("Remove &unused channels"), this, &MixerChannelView::removeUnusedChannels);
 	contextMenu->addSeparator();
+
+	// Custom (PtH-LMMS): record mute changes live as automation (instrument channels only)
+	{
+		auto rec = contextMenu->addAction(embed::getIconPixmap("record"),
+			tr("Mute live aufnehmen (Automation, Instrument-Kan\xc3\xa4le)"), this, [](bool on) { MuteRecorder::instance()->setArmed(on); });
+		rec->setCheckable(true);
+		rec->setChecked(MuteRecorder::instance()->isArmed());
+		contextMenu->addSeparator();
+	}
 
 	auto colorMenu = QMenu{tr("Color"), this};
 	colorMenu.setIcon(embed::getIconPixmap("colorize"));

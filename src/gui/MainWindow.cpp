@@ -28,6 +28,7 @@
 #include "MidiPortMenu.h"
 #include "MidiTriggerDialog.h"
 #include "MidiOverviewDialog.h"
+#include "MuteRecorder.h"
 
 #include <algorithm>
 
@@ -433,6 +434,13 @@ void MainWindow::finalize()
 	m_toolsMenu->addAction(embed::getIconPixmap("controller"), tr("MIDI-/Tasten-Trigger\xe2\x80\xa6"), this,
 		[this] { MidiTriggerManagerDialog::showDialog(this); });
 	MidiTriggerDialog::installKeyHandler(); // Custom: keyboard keys as mute toggles
+	{
+		// Custom: record mute changes of instrument mixer channels live as automation
+		auto rec = m_toolsMenu->addAction(embed::getIconPixmap("record"),
+			tr("Mute live aufnehmen (als Automation)"), this, [](bool on) { MuteRecorder::instance()->setArmed(on); });
+		rec->setCheckable(true);
+		connect(MuteRecorder::instance(), &MuteRecorder::armedChanged, rec, &QAction::setChecked);
+	}
 	m_toolsMenu->addAction(embed::getIconPixmap("midi_tab"), tr("MIDI-\xc3\x9c" "bersicht (Ger\xc3\xa4te, CC, Trigger)\xe2\x80\xa6"), this,
 		[this] { MidiOverviewDialog::showDialog(this); });
 	menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );
