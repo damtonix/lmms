@@ -147,6 +147,8 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	soloMuteLayout->addWidget(m_muteButton, 0, Qt::AlignHCenter);
 	// Custom (PtH-LMMS): CC of the MIDI trigger that toggles this mute button, editable right here
 	soloMuteLayout->addWidget(new MidiTriggerCcBox(&mixerChannel->m_muteModel, this), 0, Qt::AlignHCenter);
+	// Custom (PtH-LMMS): computer keyboard key (0-9, A-Z) that toggles this mute button
+	soloMuteLayout->addWidget(new MidiTriggerKeyBox(&mixerChannel->m_muteModel, this, true), 0, Qt::AlignHCenter);
 
 	m_fader = new Fader{&mixerChannel->m_volumeModel, tr("Fader %1").arg(channelIndex), this};
 	m_fader->setFixedHeight(160);

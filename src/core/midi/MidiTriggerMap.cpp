@@ -177,10 +177,92 @@ QString MidiTriggerMap::targetName(const BoolModel* model)
 
 QString MidiTriggerMap::describe(const Entry& entry)
 {
-	const QString channel = entry.channel == 0 ? tr("alle Kan\xc3\xa4le") : tr("Kanal %1").arg(entry.channel);
-	QString text = tr("MIDI-Trigger: %1, CC %2").arg(channel).arg(entry.controller);
-	if (!entry.device.isEmpty()) { text += " (" + entry.device + ")"; }
-	return text;
+	QStringList parts;
+	if (entry.controller >= 0)
+	{
+		const QString channel = entry.channel == 0 ? tr("alle Kan\xc3\xa4le") : tr("Kanal %1").arg(entry.channel);
+		QString text = tr("MIDI-Trigger: %1, CC %2").arg(channel).arg(entry.controller);
+		if (!entry.device.isEmpty()) { text += " (" + entry.device + ")"; }
+		parts << text;
+	}
+	if (entry.key != 0) { parts << tr("Taste: %1").arg(keyName(entry.key)); }
+	return parts.join(", ");
+}
+
+
+
+
+bool MidiTriggerMap::isSupportedKey(int key)
+{
+	return (key >= Qt::Key_0 && key <= Qt::Key_9) || (key >= Qt::Key_A && key <= Qt::Key_Z);
+}
+
+
+
+
+QString MidiTriggerMap::keyName(int key)
+{
+	return isSupportedKey(key) ? QString(QChar(key)) : QString();
+}
+
+
+
+
+void MidiTriggerMap::setKey(BoolModel* target, int key)
+{
+	if (target == nullptr) { return; }
+	if (!isSupportedKey(key)) { key = 0; }
+	bool removeIt = false;
+	int removeId = 0;
+	{
+		const auto lock = std::lock_guard{m_mutex};
+		auto it = std::ranges::find_if(m_entries, [target](const Entry& e) { return e.target == target; });
+		if (it == m_entries.end())
+		{
+			if (key == 0) { return; }
+			m_entries.push_back(Entry{});
+			it = m_entries.end() - 1;
+			it->id = m_nextId++;
+			it->target = target;
+			it->controller = -1;
+		}
+		it->key = key;
+		removeIt = it->key == 0 && it->controller < 0;
+		removeId = it->id;
+	}
+	if (removeIt) { removeEntry(removeId); return; }
+	watch(target);
+	emit entriesChanged();
+	if (!m_restoring && Engine::getSong()) { Engine::getSong()->setModified(); }
+}
+
+
+
+
+void MidiTriggerMap::clearController(BoolModel* target)
+{
+	const auto e = entryFor(target);
+	if (!e) { return; }
+	if (e->key == 0) { removeEntry(e->id); return; }
+	setTrigger(target, e->channel, -1, e->device);
+}
+
+
+
+
+bool MidiTriggerMap::triggerKey(int key)
+{
+	if (!isSupportedKey(key)) { return false; }
+	std::vector<int> ids;
+	{
+		const auto lock = std::lock_guard{m_mutex};
+		for (const auto& e : m_entries)
+		{
+			if (e.key == key) { ids.push_back(e.id); }
+		}
+	}
+	for (const int id : ids) { toggle(id); }
+	return !ids.empty();
 }
 
 
@@ -230,7 +312,7 @@ void MidiTriggerMap::setTrigger(BoolModel* target, int channel, int controller, 
 			it->target = target;
 		}
 		it->channel = std::clamp(channel, 0, MidiChannelCount);
-		it->controller = std::clamp(controller, 0, MidiControllerCount - 1);
+		it->controller = std::clamp(controller, -1, MidiControllerCount - 1);
 		it->device = device;
 	}
 	watch(target);
@@ -391,6 +473,7 @@ void MidiTriggerMap::saveState(QDomDocument& doc, QDomElement& parent)
 		t.setAttribute("index", where->second);
 		t.setAttribute("channel", e.channel);
 		t.setAttribute("cc", e.controller);
+		if (e.key != 0) { t.setAttribute("key", keyName(e.key)); }
 		if (!e.device.isEmpty()) { t.setAttribute("device", e.device); }
 		node.appendChild(t);
 	}
@@ -408,7 +491,10 @@ void MidiTriggerMap::restoreState(const QDomElement& element)
 	{
 		BoolModel* target = resolve(t.attribute("target"), t.attribute("index", "-1").toInt());
 		if (target == nullptr) { continue; }
-		setTrigger(target, t.attribute("channel").toInt(), t.attribute("cc").toInt(), t.attribute("device"));
+		const int cc = t.attribute("cc", "-1").toInt();
+		if (cc >= 0) { setTrigger(target, t.attribute("channel").toInt(), cc, t.attribute("device")); }
+		const QString key = t.attribute("key").toUpper();
+		if (key.size() == 1) { setKey(target, key[0].unicode()); }
 	}
 	m_restoring = false;
 }

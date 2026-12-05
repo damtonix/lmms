@@ -132,14 +132,14 @@ void AutomatableModelView::addDefaultActions( QMenu* menu )
 		QWidget* parent = widget();
 		const auto entry = MidiTriggerMap::instance()->entryFor(boolModel);
 		menu->addAction(embed::getIconPixmap("controller"),
-			entry ? MidiTriggerDialog::tr("MIDI-Trigger bearbeiten\xe2\x80\xa6 (%1)").arg(MidiTriggerMap::describe(*entry))
-				: MidiTriggerDialog::tr("Mit MIDI-Trigger verbinden\xe2\x80\xa6"),
+			entry ? MidiTriggerDialog::tr("MIDI-/Tasten-Trigger bearbeiten\xe2\x80\xa6 (%1)").arg(MidiTriggerMap::describe(*entry))
+				: MidiTriggerDialog::tr("Mit MIDI-/Tasten-Trigger verbinden\xe2\x80\xa6"),
 			menu, [parent, target = QPointer<BoolModel>(boolModel)] {
 				if (target) { MidiTriggerDialog::execFor(parent, target); }
 			});
 		if (entry)
 		{
-			menu->addAction(embed::getIconPixmap("cancel"), MidiTriggerDialog::tr("MIDI-Trigger entfernen"),
+			menu->addAction(embed::getIconPixmap("cancel"), MidiTriggerDialog::tr("MIDI-/Tasten-Trigger entfernen"),
 				menu, [target = QPointer<BoolModel>(boolModel)] { MidiTriggerMap::instance()->removeTrigger(target); });
 		}
 	}

@@ -71,7 +71,8 @@ public:
 	{
 		int id = 0;
 		int channel = 0; //!< 1..16, 0 = any channel
-		int controller = 0; //!< 0..127
+		int controller = 0; //!< 0..127, -1 = no CC (key only)
+		int key = 0; //!< Custom: computer keyboard key (Qt::Key_0..9, Key_A..Z), 0 = none
 		QString device; //!< source device, empty = all devices
 		QPointer<BoolModel> target;
 	};
@@ -88,6 +89,14 @@ public:
 	std::optional<Entry> entryFor(const BoolModel* model) const;
 	//! Adds or replaces the trigger of a target
 	void setTrigger(BoolModel* target, int channel, int controller, const QString& device);
+	//! Sets / clears (key = 0) the keyboard key of a target; an entry without CC and key is removed
+	void setKey(BoolModel* target, int key);
+	//! Clears only the CC of a target (keeps a key); an entry without CC and key is removed
+	void clearController(BoolModel* target);
+	//! GUI thread: toggles all targets with this key, returns whether any key matched
+	bool triggerKey(int key);
+	static bool isSupportedKey(int key);
+	static QString keyName(int key);
 	void removeTrigger(const BoolModel* target);
 	void removeEntry(int id);
 	void clear();

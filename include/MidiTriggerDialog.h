@@ -24,6 +24,7 @@
 #define LMMS_GUI_MIDI_TRIGGER_DIALOG_H
 
 #include <QDialog>
+#include <QLineEdit>
 #include <QPointer>
 #include <QSpinBox>
 
@@ -51,6 +52,9 @@ public:
 	//! Fills a combo box with "all devices" + the MIDI inputs, selects `current`
 	static void fillDeviceCombo(QComboBox* combo, const QString& current);
 
+	//! Custom: keyboard keys (0-9, A-Z) toggle their targets; installed once on the application
+	static void installKeyHandler();
+
 private:
 	void setLearning(bool learning);
 	void learned(int channel, int controller, const QString& device);
@@ -59,6 +63,7 @@ private:
 	QPointer<BoolModel> m_target;
 	QSpinBox* m_channel;
 	QSpinBox* m_controller;
+	class MidiTriggerKeyBox* m_key;
 	QComboBox* m_device;
 	QPushButton* m_learnButton;
 	QLabel* m_status;
@@ -108,6 +113,35 @@ private:
 	void commit(int value);
 
 	QPointer<BoolModel> m_target;
+};
+
+
+
+//! Key field ("KEY"): click it, press 0-9 / A-Z to assign, Backspace / Delete to clear, Esc to cancel.
+//! Bound to a target it writes the trigger map directly, without a target it only holds the key (dialog).
+class MidiTriggerKeyBox : public QLineEdit
+{
+	Q_OBJECT
+public:
+	MidiTriggerKeyBox(BoolModel* target, QWidget* parent, bool compact);
+
+	int key() const { return m_key; }
+	void setKey(int key);
+
+protected:
+	bool event(QEvent* event) override;
+	void keyPressEvent(QKeyEvent* event) override;
+	void focusInEvent(QFocusEvent* event) override;
+	void focusOutEvent(QFocusEvent* event) override;
+	void contextMenuEvent(QContextMenuEvent* event) override;
+
+private:
+	void refresh();
+	void assign(int key);
+
+	QPointer<BoolModel> m_target;
+	int m_key = 0;
+	bool m_compact;
 };
 
 } // namespace lmms::gui

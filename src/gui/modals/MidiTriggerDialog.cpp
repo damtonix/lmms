@@ -31,6 +31,12 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QWheelEvent>
+#include <QAbstractSpinBox>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QKeySequenceEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -64,8 +70,9 @@ QSpinBox* makeChannelBox(QWidget* parent)
 QSpinBox* makeControllerBox(QWidget* parent)
 {
 	auto box = new QSpinBox(parent);
-	box->setRange(0, MidiControllerCount - 1);
-	box->setToolTip(MidiTriggerDialog::tr("CC-Nummer"));
+	box->setRange(-1, MidiControllerCount - 1);
+	box->setSpecialValueText(MidiTriggerDialog::tr("\xe2\x80\x93"));
+	box->setToolTip(MidiTriggerDialog::tr("CC-Nummer (\xe2\x80\x93 = kein CC, nur Taste)"));
 	return box;
 }
 
@@ -112,7 +119,8 @@ MidiTriggerDialog::MidiTriggerDialog(QWidget* parent, BoolModel* target) :
 	auto title = new QLabel(QString("<b>%1</b>").arg(MidiTriggerMap::targetName(target).toHtmlEscaped()), this);
 	layout->addWidget(title);
 	auto info = new QLabel(tr("Jeder Druck auf das Pad (CC-Wert steigt von 0 auf mehr als 0) schaltet um: "
-		"stumm \xe2\x86\x94 an. Das Loslassen wird ignoriert."), this);
+		"stumm \xe2\x86\x94 an. Das Loslassen wird ignoriert. Zus\xc3\xa4tzlich oder stattdessen geht eine Taste "
+		"der Computertastatur (0\xe2\x80\x93" "9, A\xe2\x80\x93Z)."), this);
 	info->setWordWrap(true);
 	layout->addWidget(info);
 
@@ -123,6 +131,8 @@ MidiTriggerDialog::MidiTriggerDialog(QWidget* parent, BoolModel* target) :
 	form->addRow(tr("Kanal:"), m_channel);
 	form->addRow(tr("CC:"), m_controller);
 	form->addRow(tr("Ger\xc3\xa4t:"), m_device);
+	m_key = new MidiTriggerKeyBox(nullptr, this, false);
+	form->addRow(tr("Taste:"), m_key);
 	layout->addLayout(form);
 
 	m_learnButton = new QPushButton(embed::getIconPixmap("record"), tr("Erkennen (Pad dr\xc3\xbc" "cken)"), this);
@@ -138,6 +148,7 @@ MidiTriggerDialog::MidiTriggerDialog(QWidget* parent, BoolModel* target) :
 	const auto existing = MidiTriggerMap::instance()->entryFor(target);
 	m_channel->setValue(existing ? existing->channel : 0);
 	m_controller->setValue(existing ? existing->controller : 0);
+	m_key->setKey(existing ? existing->key : 0);
 	fillDeviceCombo(m_device, existing ? existing->device : QString());
 	if (existing)
 	{
@@ -194,7 +205,16 @@ void MidiTriggerDialog::apply()
 {
 	if (m_target)
 	{
-		MidiTriggerMap::instance()->setTrigger(m_target, m_channel->value(), m_controller->value(), deviceOf(m_device));
+		auto* map = MidiTriggerMap::instance();
+		if (m_controller->value() < 0 && m_key->key() == 0)
+		{
+			map->removeTrigger(m_target);
+		}
+		else
+		{
+			map->setTrigger(m_target, m_channel->value(), m_controller->value(), deviceOf(m_device));
+			map->setKey(m_target, m_key->key());
+		}
 	}
 	accept();
 }
@@ -235,7 +255,7 @@ QPointer<MidiTriggerManagerDialog> MidiTriggerManagerDialog::s_instance;
 
 namespace
 {
-enum Column { ColTarget, ColDevice, ColChannel, ColController, ColLearn, ColDelete, ColCount };
+enum Column { ColTarget, ColDevice, ColChannel, ColController, ColKey, ColLearn, ColDelete, ColCount };
 }
 
 
@@ -259,9 +279,9 @@ void MidiTriggerManagerDialog::showDialog(QWidget* parent)
 MidiTriggerManagerDialog::MidiTriggerManagerDialog(QWidget* parent) :
 	QDialog(parent)
 {
-	setWindowTitle(tr("MIDI-Trigger"));
+	setWindowTitle(tr("MIDI-/Tasten-Trigger"));
 	setWindowIcon(embed::getIconPixmap("controller"));
-	resize(820, 340);
+	resize(880, 340);
 
 	auto layout = new QVBoxLayout(this);
 	auto info = new QLabel(tr("MIDI-Trigger schalten Mute-Schalter per Pad um (Rechtsklick auf einen Mute-Schalter "
@@ -270,12 +290,13 @@ MidiTriggerManagerDialog::MidiTriggerManagerDialog(QWidget* parent) :
 	layout->addWidget(info);
 
 	m_table = new QTableWidget(0, ColCount, this);
-	m_table->setHorizontalHeaderLabels({tr("Ziel"), tr("Ger\xc3\xa4t"), tr("Kanal"), tr("CC"), QString(), QString()});
+	m_table->setHorizontalHeaderLabels({tr("Ziel"), tr("Ger\xc3\xa4t"), tr("Kanal"), tr("CC"), tr("Taste"), QString(), QString()});
 	m_table->horizontalHeader()->setSectionResizeMode(ColTarget, QHeaderView::Stretch);
 	m_table->horizontalHeader()->setMinimumSectionSize(30);
 	m_table->setColumnWidth(ColDevice, 170);
 	m_table->setColumnWidth(ColChannel, 70);
 	m_table->setColumnWidth(ColController, 64);
+	m_table->setColumnWidth(ColKey, 54);
 	m_table->setColumnWidth(ColLearn, 70);
 	m_table->setColumnWidth(ColDelete, 34);
 	m_table->verticalHeader()->hide();
@@ -340,6 +361,7 @@ void MidiTriggerManagerDialog::rebuild()
 			m_table->setCellWidget(row, ColDevice, device);
 			m_table->setCellWidget(row, ColChannel, channel);
 			m_table->setCellWidget(row, ColController, controller);
+			m_table->setCellWidget(row, ColKey, new MidiTriggerKeyBox(entries[row].target, m_table, false));
 			m_table->setCellWidget(row, ColLearn, learn);
 			m_table->setCellWidget(row, ColDelete, remove);
 
@@ -462,10 +484,11 @@ MidiTriggerCcBox::MidiTriggerCcBox(BoolModel* target, QWidget* parent) :
 void MidiTriggerCcBox::refresh()
 {
 	const auto entry = MidiTriggerMap::instance()->entryFor(m_target);
+	const bool active = entry && entry->controller >= 0; // an entry may have only a key
 	const QSignalBlocker blocker(this);
-	setValue(entry ? entry->controller : -1);
+	setValue(active ? entry->controller : -1);
 	// the theme's style sheet wins over the palette: color via a local style sheet
-	setStyleSheet(entry ? "QSpinBox { color: #ffc850; font-weight: bold; }" : "QSpinBox { color: #8c8c8c; }");
+	setStyleSheet(active ? "QSpinBox { color: #ffc850; font-weight: bold; }" : "QSpinBox { color: #8c8c8c; }");
 }
 
 
@@ -477,7 +500,7 @@ void MidiTriggerCcBox::commit(int value)
 	auto* map = MidiTriggerMap::instance();
 	if (value < 0)
 	{
-		map->removeTrigger(m_target);
+		map->clearController(m_target); // a key stays
 		return;
 	}
 	const auto entry = map->entryFor(m_target);
@@ -509,11 +532,246 @@ void MidiTriggerCcBox::contextMenuEvent(QContextMenuEvent* event)
 	QMenu menu(this);
 	menu.addAction(embed::getIconPixmap("controller"), tr("MIDI-Trigger einstellen / Pad lernen\xe2\x80\xa6"), this,
 		[this] { if (m_target) { MidiTriggerDialog::execFor(window(), m_target); } });
-	if (MidiTriggerMap::instance()->entryFor(m_target))
+	if (const auto e = MidiTriggerMap::instance()->entryFor(m_target); e && e->controller >= 0)
 	{
-		menu.addAction(embed::getIconPixmap("cancel"), tr("MIDI-Trigger entfernen"), this,
-			[this] { MidiTriggerMap::instance()->removeTrigger(m_target); });
+		menu.addAction(embed::getIconPixmap("cancel"), tr("CC entfernen"), this,
+			[this] { MidiTriggerMap::instance()->clearController(m_target); });
 	}
+	menu.exec(event->globalPos());
+}
+
+
+
+
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+//! Is the user typing somewhere? Then keys belong to that widget, never to a trigger.
+bool isTextInput(const QWidget* w)
+{
+	if (w == nullptr) { return false; }
+	if (qobject_cast<const QLineEdit*>(w) || qobject_cast<const QTextEdit*>(w)
+		|| qobject_cast<const QPlainTextEdit*>(w) || qobject_cast<const QAbstractSpinBox*>(w)
+		|| qobject_cast<const QKeySequenceEdit*>(w))
+	{
+		return true;
+	}
+	if (auto combo = qobject_cast<const QComboBox*>(w); combo && combo->isEditable()) { return true; }
+	// e.g. the line edit inside a spin box or an editable combo box
+	return w->parentWidget() && (qobject_cast<const QAbstractSpinBox*>(w->parentWidget())
+		|| qobject_cast<const QComboBox*>(w->parentWidget()));
+}
+
+//! Plain 0-9 / A-Z (keypad digits too, no Ctrl/Alt/Meta/Shift) -> Qt key, else 0
+int plainTriggerKey(const QKeyEvent* event)
+{
+	const auto mods = event->modifiers() & ~Qt::KeypadModifier;
+	if (mods != Qt::NoModifier) { return 0; }
+	return MidiTriggerMap::isSupportedKey(event->key()) ? event->key() : 0;
+}
+
+bool keyIsAssigned(int key)
+{
+	const auto entries = MidiTriggerMap::instance()->entries();
+	return std::ranges::any_of(entries, [key](const auto& e) { return e.key == key; });
+}
+
+class TriggerKeyFilter : public QObject
+{
+public:
+	using QObject::QObject;
+
+	bool eventFilter(QObject* watched, QEvent* event) override
+	{
+		const auto type = event->type();
+		if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride) { return false; }
+		if (!watched->isWidgetType()) { return false; }
+
+		auto keyEvent = static_cast<QKeyEvent*>(event);
+		const int key = plainTriggerKey(keyEvent);
+		if (key == 0) { return false; }
+
+		// never while typing, in a menu or in a modal dialog
+		if (isTextInput(QApplication::focusWidget()) || isTextInput(static_cast<QWidget*>(watched))) { return false; }
+		if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) { return false; }
+		if (!keyIsAssigned(key)) { return false; }
+
+		if (type == QEvent::ShortcutOverride)
+		{
+			// an assigned key wins over a single-key shortcut: ask for the plain key press instead
+			event->accept();
+			return true;
+		}
+		if (!keyEvent->isAutoRepeat()) { MidiTriggerMap::instance()->triggerKey(key); }
+		return true; // also eats auto repeats (and keeps the key from playing a note on the keyboard piano)
+	}
+};
+
+} // namespace
+
+
+
+
+void MidiTriggerDialog::installKeyHandler()
+{
+	static TriggerKeyFilter* s_filter = nullptr;
+	if (s_filter) { return; }
+	s_filter = new TriggerKeyFilter(qApp);
+	qApp->installEventFilter(s_filter);
+}
+
+
+
+
+// ---------------------------------------------------------------------------------------------------------------
+
+MidiTriggerKeyBox::MidiTriggerKeyBox(BoolModel* target, QWidget* parent, bool compact) :
+	QLineEdit(parent),
+	m_target(target),
+	m_compact(compact)
+{
+	setReadOnly(true); // keys are caught in keyPressEvent
+	setAlignment(Qt::AlignCenter);
+	setFocusPolicy(Qt::ClickFocus);
+	setContextMenuPolicy(Qt::DefaultContextMenu);
+	if (compact)
+	{
+		setFixedWidth(34);
+		QFont f = font();
+		f.setPixelSize(10);
+		setFont(f);
+	}
+	setToolTip(tr("Tasten-Trigger f\xc3\xbcr Mute: anklicken, dann 0\xe2\x80\x93" "9 oder A\xe2\x80\x93Z dr\xc3\xbc" "cken.\n"
+		"Entf/R\xc3\xbc" "cktaste = Taste entfernen, Esc = abbrechen.\n"
+		"Die Taste schaltet nur, wenn gerade kein Textfeld aktiv ist."));
+	if (m_target)
+	{
+		connect(MidiTriggerMap::instance(), &MidiTriggerMap::entriesChanged, this, &MidiTriggerKeyBox::refresh);
+		const auto entry = MidiTriggerMap::instance()->entryFor(m_target);
+		m_key = entry ? entry->key : 0;
+	}
+	refresh();
+}
+
+
+
+
+void MidiTriggerKeyBox::setKey(int key)
+{
+	m_key = MidiTriggerMap::isSupportedKey(key) ? key : 0;
+	refresh();
+}
+
+
+
+
+void MidiTriggerKeyBox::refresh()
+{
+	if (m_target)
+	{
+		const auto entry = MidiTriggerMap::instance()->entryFor(m_target);
+		m_key = entry ? entry->key : 0;
+	}
+	if (hasFocus())
+	{
+		setText(m_compact ? QStringLiteral("?") : tr("Taste dr\xc3\xbc" "cken \xe2\x80\xa6"));
+		setStyleSheet("QLineEdit { color: #50c8ff; font-weight: bold; }");
+		return;
+	}
+	const bool set = m_key != 0;
+	setText(set ? MidiTriggerMap::keyName(m_key) : (m_compact ? tr("KEY") : tr("\xe2\x80\x93")));
+	setStyleSheet(set ? "QLineEdit { color: #ffc850; font-weight: bold; }" : "QLineEdit { color: #8c8c8c; }");
+}
+
+
+
+
+void MidiTriggerKeyBox::assign(int key)
+{
+	m_key = key;
+	if (m_target) { MidiTriggerMap::instance()->setKey(m_target, key); }
+	clearFocus(); // so the key works right away
+	refresh();
+}
+
+
+
+
+bool MidiTriggerKeyBox::event(QEvent* event)
+{
+	// while this field has focus, letters/digits are meant for it, not for single-key shortcuts
+	if (event->type() == QEvent::ShortcutOverride)
+	{
+		const auto keyEvent = static_cast<QKeyEvent*>(event);
+		const int k = keyEvent->key();
+		if (plainTriggerKey(keyEvent) != 0 || k == Qt::Key_Backspace || k == Qt::Key_Delete || k == Qt::Key_Escape)
+		{
+			event->accept();
+			return true;
+		}
+	}
+	return QLineEdit::event(event);
+}
+
+
+
+
+void MidiTriggerKeyBox::keyPressEvent(QKeyEvent* event)
+{
+	switch (event->key())
+	{
+		case Qt::Key_Escape:
+			clearFocus();
+			refresh();
+			return;
+		case Qt::Key_Backspace:
+		case Qt::Key_Delete:
+			assign(0);
+			return;
+		case Qt::Key_Tab:
+		case Qt::Key_Backtab:
+			QLineEdit::keyPressEvent(event);
+			return;
+		default:
+			break;
+	}
+	if (const int key = plainTriggerKey(event); key != 0) { assign(key); }
+	event->accept(); // everything else is swallowed: this field only takes keys
+}
+
+
+
+
+void MidiTriggerKeyBox::focusInEvent(QFocusEvent* event)
+{
+	QLineEdit::focusInEvent(event);
+	refresh();
+}
+
+
+
+
+void MidiTriggerKeyBox::focusOutEvent(QFocusEvent* event)
+{
+	QLineEdit::focusOutEvent(event);
+	refresh();
+}
+
+
+
+
+void MidiTriggerKeyBox::contextMenuEvent(QContextMenuEvent* event)
+{
+	QMenu menu(this);
+	if (m_target)
+	{
+		menu.addAction(embed::getIconPixmap("controller"), tr("MIDI-/Tasten-Trigger einstellen\xe2\x80\xa6"), this,
+			[this] { if (m_target) { MidiTriggerDialog::execFor(window(), m_target); } });
+	}
+	auto clear = menu.addAction(embed::getIconPixmap("cancel"), tr("Taste entfernen"), this, [this] { assign(0); });
+	clear->setEnabled(m_key != 0);
 	menu.exec(event->globalPos());
 }
 

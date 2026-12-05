@@ -430,8 +430,9 @@ void MainWindow::finalize()
 			[] { MidiPortMenu::rescanDevices(); });
 	}
 	// Custom (PtH-LMMS): overview of the MIDI triggers (CC toggles for mute buttons)
-	m_toolsMenu->addAction(embed::getIconPixmap("controller"), tr("MIDI-Trigger\xe2\x80\xa6"), this,
+	m_toolsMenu->addAction(embed::getIconPixmap("controller"), tr("MIDI-/Tasten-Trigger\xe2\x80\xa6"), this,
 		[this] { MidiTriggerManagerDialog::showDialog(this); });
+	MidiTriggerDialog::installKeyHandler(); // Custom: keyboard keys as mute toggles
 	m_toolsMenu->addAction(embed::getIconPixmap("midi_tab"), tr("MIDI-\xc3\x9c" "bersicht (Ger\xc3\xa4te, CC, Trigger)\xe2\x80\xa6"), this,
 		[this] { MidiOverviewDialog::showDialog(this); });
 	menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );

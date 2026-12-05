@@ -338,16 +338,20 @@ void MidiOverviewDialog::rebuild()
 	}
 
 	// --- MIDI triggers (CC pad toggles mute) ------------------------------------------------------------------
-	auto trigGroup = addGroup(m_tree, tr("MIDI-Trigger (CC-Pad schaltet Mute um)"));
+	auto trigGroup = addGroup(m_tree, tr("MIDI-/Tasten-Trigger (CC-Pad oder Taste schaltet Mute um)"));
 	const auto triggers = MidiTriggerMap::instance()->entries();
 	for (const auto& e : triggers)
 	{
 		auto item = new QTreeWidgetItem(trigGroup);
 		item->setText(ColName, MidiTriggerMap::targetName(e.target));
-		item->setText(ColKind, tr("Trigger (Toggle)"));
+		item->setText(ColKind, e.controller >= 0 ? tr("Trigger (Toggle)") : tr("Taste (Toggle)"));
 		item->setText(ColDevice, e.device.isEmpty() ? tr("alle") : e.device);
 		item->setText(ColChannel, channelText(e.channel));
-		item->setText(ColDetail, tr("CC %1").arg(e.controller));
+		QStringList detail;
+		if (e.controller >= 0) { detail << tr("CC %1").arg(e.controller); }
+		if (e.key != 0) { detail << tr("Taste %1").arg(MidiTriggerMap::keyName(e.key)); }
+		item->setText(ColDetail, detail.join(" \xc2\xb7 "));
+		if (e.controller < 0) { item->setText(ColDevice, QString()); item->setText(ColChannel, QString()); }
 		item->setData(0, KindRole, static_cast<int>(RowKind::Trigger));
 		item->setData(0, DataRole, e.id);
 		item->setIcon(ColName, embed::getIconPixmap("muted"));
@@ -372,7 +376,16 @@ void MidiOverviewDialog::rebuild()
 				++used[QString("%1/%2").arg(midi->midiPort().inputChannel()).arg(midi->midiPort().inputController())];
 			}
 		}
-		for (const auto& e : triggers) { ++used[QString("%1/%2").arg(e.channel).arg(e.controller)]; }
+		QMap<int, int> keys;
+		for (const auto& e : triggers)
+		{
+			if (e.controller >= 0) { ++used[QString("%1/%2").arg(e.channel).arg(e.controller)]; }
+			if (e.key != 0) { ++keys[e.key]; }
+		}
+		for (auto it = keys.constBegin(); it != keys.constEnd(); ++it)
+		{
+			if (it.value() > 1) { clashes << tr("Taste %1 (%2\xc3\x97)").arg(MidiTriggerMap::keyName(it.key())).arg(it.value()); }
+		}
 		for (auto it = used.constBegin(); it != used.constEnd(); ++it)
 		{
 			if (it.value() > 1)
