@@ -25,13 +25,13 @@
 
 #include <QDialog>
 #include <QPointer>
+#include <QSpinBox>
 
 #include "AutomatableModel.h"
 
 class QComboBox;
 class QLabel;
 class QPushButton;
-class QSpinBox;
 class QTableWidget;
 
 namespace lmms::gui
@@ -87,6 +87,27 @@ private:
 	int m_learningId = 0;
 
 	static QPointer<MidiTriggerManagerDialog> s_instance;
+};
+
+
+
+//! Compact CC field for a mute button (mixer strip): shows the trigger's CC and sets it directly.
+//! "CC" = no trigger; a number creates / changes the trigger (channel and device stay), empty removes it.
+class MidiTriggerCcBox : public QSpinBox
+{
+	Q_OBJECT
+public:
+	MidiTriggerCcBox(BoolModel* target, QWidget* parent);
+
+protected:
+	void wheelEvent(QWheelEvent* event) override;
+	void contextMenuEvent(QContextMenuEvent* event) override;
+
+private:
+	void refresh();
+	void commit(int value);
+
+	QPointer<BoolModel> m_target;
 };
 
 } // namespace lmms::gui

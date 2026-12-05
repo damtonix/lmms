@@ -28,6 +28,9 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QWheelEvent>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -258,7 +261,7 @@ MidiTriggerManagerDialog::MidiTriggerManagerDialog(QWidget* parent) :
 {
 	setWindowTitle(tr("MIDI-Trigger"));
 	setWindowIcon(embed::getIconPixmap("controller"));
-	resize(720, 320);
+	resize(820, 340);
 
 	auto layout = new QVBoxLayout(this);
 	auto info = new QLabel(tr("MIDI-Trigger schalten Mute-Schalter per Pad um (Rechtsklick auf einen Mute-Schalter "
@@ -269,7 +272,12 @@ MidiTriggerManagerDialog::MidiTriggerManagerDialog(QWidget* parent) :
 	m_table = new QTableWidget(0, ColCount, this);
 	m_table->setHorizontalHeaderLabels({tr("Ziel"), tr("Ger\xc3\xa4t"), tr("Kanal"), tr("CC"), QString(), QString()});
 	m_table->horizontalHeader()->setSectionResizeMode(ColTarget, QHeaderView::Stretch);
-	m_table->horizontalHeader()->setSectionResizeMode(ColDevice, QHeaderView::ResizeToContents);
+	m_table->horizontalHeader()->setMinimumSectionSize(30);
+	m_table->setColumnWidth(ColDevice, 170);
+	m_table->setColumnWidth(ColChannel, 70);
+	m_table->setColumnWidth(ColController, 64);
+	m_table->setColumnWidth(ColLearn, 70);
+	m_table->setColumnWidth(ColDelete, 34);
 	m_table->verticalHeader()->hide();
 	m_table->setSelectionMode(QAbstractItemView::NoSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -415,5 +423,98 @@ void MidiTriggerManagerDialog::stopLearning()
 	m_status->clear();
 }
 
+
+
+
+
+// ---------------------------------------------------------------------------------------------------------------
+
+MidiTriggerCcBox::MidiTriggerCcBox(BoolModel* target, QWidget* parent) :
+	QSpinBox(parent),
+	m_target(target)
+{
+	setRange(-1, MidiControllerCount - 1);
+	setSpecialValueText(tr("CC"));
+	setButtonSymbols(QAbstractSpinBox::NoButtons);
+	setAlignment(Qt::AlignCenter);
+	setKeyboardTracking(false); // typing "20" must not create a trigger for CC 2 first
+	setFocusPolicy(Qt::ClickFocus);
+	setFixedWidth(34);
+	QFont f = font();
+	f.setPixelSize(10);
+	setFont(f);
+	setToolTip(tr("MIDI-Trigger f\xc3\xbcr Mute: CC-Nummer des Pads.\n"
+		"Zahl eingeben (Enter) oder nach Klick mit dem Mausrad \xc3\xa4ndern.\n"
+		"Rechtsklick: Pad lernen, Kanal/Ger\xc3\xa4t einstellen."));
+
+	connect(this, QOverload<int>::of(&QSpinBox::valueChanged), this, &MidiTriggerCcBox::commit);
+	connect(lineEdit(), &QLineEdit::editingFinished, this, [this] {
+		// an emptied field means "no trigger"
+		if (lineEdit()->text().trimmed().isEmpty()) { setValue(-1); }
+	});
+	connect(MidiTriggerMap::instance(), &MidiTriggerMap::entriesChanged, this, &MidiTriggerCcBox::refresh);
+	refresh();
+}
+
+
+
+
+void MidiTriggerCcBox::refresh()
+{
+	const auto entry = MidiTriggerMap::instance()->entryFor(m_target);
+	const QSignalBlocker blocker(this);
+	setValue(entry ? entry->controller : -1);
+	// the theme's style sheet wins over the palette: color via a local style sheet
+	setStyleSheet(entry ? "QSpinBox { color: #ffc850; font-weight: bold; }" : "QSpinBox { color: #8c8c8c; }");
+}
+
+
+
+
+void MidiTriggerCcBox::commit(int value)
+{
+	if (!m_target) { return; }
+	auto* map = MidiTriggerMap::instance();
+	if (value < 0)
+	{
+		map->removeTrigger(m_target);
+		return;
+	}
+	const auto entry = map->entryFor(m_target);
+	if (!entry && m_target->controllerConnection())
+	{
+		// same rule as the dialog: no trigger on top of a controller connection without asking
+		MidiTriggerDialog::execFor(window(), m_target);
+		refresh();
+		return;
+	}
+	map->setTrigger(m_target, entry ? entry->channel : 0, value, entry ? entry->device : QString());
+}
+
+
+
+
+void MidiTriggerCcBox::wheelEvent(QWheelEvent* event)
+{
+	// scrolling over the mixer must not change triggers by accident
+	if (hasFocus()) { QSpinBox::wheelEvent(event); }
+	else { event->ignore(); }
+}
+
+
+
+
+void MidiTriggerCcBox::contextMenuEvent(QContextMenuEvent* event)
+{
+	QMenu menu(this);
+	menu.addAction(embed::getIconPixmap("controller"), tr("MIDI-Trigger einstellen / Pad lernen\xe2\x80\xa6"), this,
+		[this] { if (m_target) { MidiTriggerDialog::execFor(window(), m_target); } });
+	if (MidiTriggerMap::instance()->entryFor(m_target))
+	{
+		menu.addAction(embed::getIconPixmap("cancel"), tr("MIDI-Trigger entfernen"), this,
+			[this] { MidiTriggerMap::instance()->removeTrigger(m_target); });
+	}
+	menu.exec(event->globalPos());
+}
 
 } // namespace lmms::gui

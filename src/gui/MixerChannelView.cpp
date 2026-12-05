@@ -23,6 +23,7 @@
  */
 
 #include "MixerChannelView.h"
+#include "MidiTriggerDialog.h"
 
 #include <QCheckBox>
 #include <QFont>
@@ -144,6 +145,8 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	soloMuteLayout->setSpacing(2);
 	soloMuteLayout->addWidget(m_soloButton, 0, Qt::AlignHCenter);
 	soloMuteLayout->addWidget(m_muteButton, 0, Qt::AlignHCenter);
+	// Custom (PtH-LMMS): CC of the MIDI trigger that toggles this mute button, editable right here
+	soloMuteLayout->addWidget(new MidiTriggerCcBox(&mixerChannel->m_muteModel, this), 0, Qt::AlignHCenter);
 
 	m_fader = new Fader{&mixerChannel->m_volumeModel, tr("Fader %1").arg(channelIndex), this};
 	m_fader->setFixedHeight(160);
