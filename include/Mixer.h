@@ -210,6 +210,12 @@ public:
 	//! Custom: index of the channel owned by the track with this uid, -1 if none
 	int channelOwnedBy(const QString& uid) const;
 
+signals:
+	//! Custom: a send of channel `fromChannel` was created or deleted (coupled channels follow)
+	void sendsChanged(int fromChannel);
+
+public:
+
 	void moveChannelLeft(int index);
 	void moveChannelRight(int index);
 

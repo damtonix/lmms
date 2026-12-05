@@ -42,7 +42,8 @@ namespace gui
 /**
  * Channels with the same MixerChannel::m_linkGroup are coupled: adding, removing or moving an effect in one
  * channel does the same in the others (the chain is copied), and every control of the effects, the chain's
- * on/off switch and the fader are linked models (LMMS "linked controls"), so turning a knob turns it everywhere.
+ * on/off switch, the fader and the send amounts are linked models (the sends themselves are copied, except a
+ * track channel's fixed bus send) (LMMS "linked controls"), so turning a knob turns it everywhere.
  * Mute, solo, name and color stay per channel.
  */
 class MixerChannelLink : public QObject
@@ -76,6 +77,7 @@ private:
 	void chainChanged();
 	void syncGroupFrom(MixerChannel* source);
 	static void linkModels(MixerChannel* source, MixerChannel* target);
+	static void syncSends(MixerChannel* source, MixerChannel* target);
 	static QString signature(const MixerChannel* channel);
 
 	bool m_syncing = false;

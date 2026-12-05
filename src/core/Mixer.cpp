@@ -591,6 +591,7 @@ MixerRoute * Mixer::createRoute( MixerChannel * from, MixerChannel * to, float a
 	Engine::mixer()->m_mixerRoutes.push_back(route);
 	Engine::audioEngine()->doneChangeInModel();
 
+	emit Engine::mixer()->sendsChanged(from->index()); // Custom
 	return route;
 }
 
@@ -632,8 +633,10 @@ void Mixer::deleteChannelSend( MixerRoute * route )
 	// remove us from mixer's list
 	removeFromMixerRoute(Engine::mixer()->m_mixerRoutes);
 
+	const int from = route->sender()->index(); // Custom
 	delete route;
 	Engine::audioEngine()->doneChangeInModel();
+	emit Engine::mixer()->sendsChanged(from); // Custom
 }
 
 

@@ -35,6 +35,7 @@
 #include "Engine.h"
 #include "InstrumentTrack.h"
 #include "Mixer.h"
+#include "MixerTrackSync.h"
 #include "SampleTrack.h"
 #include "Song.h"
 
@@ -76,6 +77,13 @@ MixerChannelLink::MixerChannelLink() :
 {
 	// after loading, the saved groups are linked again (links themselves are not saved by LMMS)
 	connect(Engine::getSong(), &Song::projectLoaded, this, [this] { QTimer::singleShot(0, this, &MixerChannelLink::relinkAll); });
+	// a send added/removed in a coupled channel: the partners follow (after the change is complete)
+	connect(Engine::mixer(), &Mixer::sendsChanged, this, [this](int from) {
+		if (m_syncing || Engine::getSong()->isLoadingProject()) { return; }
+		const MixerChannel* ch = channelAt(from);
+		if (ch == nullptr || ch->m_linkGroup <= 0) { return; }
+		QTimer::singleShot(0, this, [this, from] { syncGroupFrom(channelAt(from)); });
+	}, Qt::DirectConnection); // direct: changes made by the sync itself (m_syncing) do not echo back
 }
 
 
@@ -202,6 +210,57 @@ void MixerChannelLink::linkModels(MixerChannel* source, MixerChannel* target)
 
 
 
+void MixerChannelLink::syncSends(MixerChannel* source, MixerChannel* target)
+{
+	Mixer* mx = Engine::mixer();
+	const int t = target->index();
+
+	// the fixed bus send of a track channel (to its group bus or master) belongs to MixerTrackSync: never removed
+	int fixedBus = -1;
+	if (target->isTrackChannel())
+	{
+		fixedBus = target->m_busOwnerUid.isEmpty() ? 0 : mx->channelOwnedBy(target->m_busOwnerUid);
+	}
+
+	// the sends of the source, as far as the target may have them
+	std::vector<std::pair<int, FloatModel*>> wanted;
+	for (MixerRoute* route : source->m_sends)
+	{
+		MixerChannel* receiver = route->receiver();
+		const int r = receiver->index();
+		if (r == t || receiver->m_linkGroup == target->m_linkGroup) { continue; } // no send into the own group
+		if (!MixerTrackSync::sendAllowed(target, receiver)) { continue; }
+		wanted.emplace_back(r, route->amount());
+	}
+
+	// remove what the source does not have
+	const auto existing = target->m_sends;
+	for (MixerRoute* route : existing)
+	{
+		const int r = route->receiverIndex();
+		if (r == fixedBus) { continue; }
+		// a receiver the source may not send to says nothing about this send (e.g. another group's bus)
+		if (route->receiver()->m_linkGroup == source->m_linkGroup || !MixerTrackSync::sendAllowed(source, route->receiver()))
+		{
+			continue;
+		}
+		if (std::ranges::none_of(wanted, [r](const auto& w) { return w.first == r; })) { mx->deleteChannelSend(route); }
+	}
+	// add the missing ones and couple the amounts
+	for (const auto& [r, amount] : wanted)
+	{
+		FloatModel* send = mx->channelSendModel(t, r);
+		if (send == nullptr && !mx->isInfiniteLoop(t, r))
+		{
+			if (MixerRoute* route = mx->createChannelSend(t, r, amount->value())) { send = route->amount(); }
+		}
+		if (send != nullptr) { send->linkToModel(amount); }
+	}
+}
+
+
+
+
 void MixerChannelLink::syncGroupFrom(MixerChannel* source)
 {
 	if (m_syncing || source == nullptr || source->m_linkGroup <= 0) { return; }
@@ -229,6 +288,7 @@ void MixerChannelLink::syncGroupFrom(MixerChannel* source)
 			other->m_fxChain.restoreState(root.firstChildElement());
 		}
 		linkModels(source, other);
+		syncSends(source, other);
 	}
 
 	m_syncing = false;
