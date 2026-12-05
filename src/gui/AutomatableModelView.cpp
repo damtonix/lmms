@@ -23,6 +23,8 @@
  */
 
 #include <QMenu>
+#include <QMessageBox>
+#include <QPointer>
 #include <QMouseEvent>
 
 #include "AutomatableModelView.h"
@@ -33,6 +35,8 @@
 #include "GuiApplication.h"
 #include "KeyboardShortcuts.h"
 #include "MainWindow.h"
+#include "MidiTriggerDialog.h"
+#include "MidiTriggerMap.h"
 #include "StringPairDrag.h"
 #include "Clipboard.h"
 
@@ -120,6 +124,25 @@ void AutomatableModelView::addDefaultActions( QMenu* menu )
 							AutomatableModel::tr("Connect to controller..."),
 							amvSlots, SLOT(execConnectionDialog()));
 	}
+
+	// Custom (PtH-LMMS): MIDI triggers toggle mute buttons on every pad press
+	auto boolModel = dynamic_cast<BoolModel*>(model);
+	if (boolModel && MidiTriggerMap::isSupportedTarget(boolModel))
+	{
+		QWidget* parent = widget();
+		const auto entry = MidiTriggerMap::instance()->entryFor(boolModel);
+		menu->addAction(embed::getIconPixmap("controller"),
+			entry ? MidiTriggerDialog::tr("MIDI-Trigger bearbeiten\xe2\x80\xa6 (%1)").arg(MidiTriggerMap::describe(*entry))
+				: MidiTriggerDialog::tr("Mit MIDI-Trigger verbinden\xe2\x80\xa6"),
+			menu, [parent, target = QPointer<BoolModel>(boolModel)] {
+				if (target) { MidiTriggerDialog::execFor(parent, target); }
+			});
+		if (entry)
+		{
+			menu->addAction(embed::getIconPixmap("cancel"), MidiTriggerDialog::tr("MIDI-Trigger entfernen"),
+				menu, [target = QPointer<BoolModel>(boolModel)] { MidiTriggerMap::instance()->removeTrigger(target); });
+		}
+	}
 }
 
 
@@ -203,6 +226,17 @@ void AutomatableModelViewSlots::execConnectionDialog()
 	// in addition to any system MIDI controllers
 	AutomatableModel* m = m_amv->modelUntyped();
 
+	// Custom (PtH-LMMS): a controller connection would overwrite what a MIDI trigger toggles
+	if (const auto entry = MidiTriggerMap::instance()->entryFor(dynamic_cast<BoolModel*>(m)))
+	{
+		const auto answer = QMessageBox::question(getGUI()->mainWindow(), MidiTriggerDialog::tr("MIDI-Trigger"),
+			MidiTriggerDialog::tr("Dieser Schalter hat bereits einen MIDI-Trigger (%1). Controller-Verbindung und "
+				"MIDI-Trigger w\xc3\xbcrden sich gegenseitig \xc3\xbc" "berschreiben.\n\n"
+				"MIDI-Trigger entfernen und mit einem Controller verbinden?").arg(MidiTriggerMap::describe(*entry)),
+			QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+		if (answer != QMessageBox::Yes) { return; }
+	}
+
 	m->displayName();
 	gui::ControllerConnectionDialog d( getGUI()->mainWindow(), m );
 
@@ -212,6 +246,7 @@ void AutomatableModelViewSlots::execConnectionDialog()
 		if( d.chosenController() )
 		{
 			// Update
+			MidiTriggerMap::instance()->removeTrigger(dynamic_cast<BoolModel*>(m)); // Custom (see above)
 			if( m->controllerConnection() )
 			{
 				m->controllerConnection()->setController( d.chosenController() );

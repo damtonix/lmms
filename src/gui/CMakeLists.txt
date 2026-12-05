@@ -82,6 +82,7 @@ SET(LMMS_SRCS
 	gui/modals/AboutDialog.cpp
 	gui/modals/ColorChooser.cpp
 	gui/modals/ControllerConnectionDialog.cpp
+	gui/modals/MidiTriggerDialog.cpp
 	gui/modals/CpuTopDialog.cpp
 	gui/modals/EffectSelectDialog.cpp
 	gui/modals/ExportProjectDialog.cpp

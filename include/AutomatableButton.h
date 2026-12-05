@@ -63,6 +63,7 @@ public slots:
 
 
 protected:
+	bool event(QEvent* event) override; //!< Custom: tooltip shows an assigned MIDI trigger
 	void contextMenuEvent( QContextMenuEvent * _me ) override;
 	void mousePressEvent( QMouseEvent * _me ) override;
 	void mouseReleaseEvent( QMouseEvent * _me ) override;

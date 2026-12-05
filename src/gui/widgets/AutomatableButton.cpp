@@ -25,11 +25,14 @@
 
 #include "AutomatableButton.h"
 
+#include <QHelpEvent>
 #include <QMouseEvent>
+#include <QToolTip>
 
 #include <algorithm>
 
 #include "CaptionMenu.h"
+#include "MidiTriggerMap.h"
 #include "StringPairDrag.h"
 #include "KeyboardShortcuts.h"
 
@@ -80,6 +83,25 @@ void AutomatableButton::update()
 		QPushButton::setChecked( model()->value() );
 	}
 	QPushButton::update();
+}
+
+
+
+
+bool AutomatableButton::event(QEvent* event)
+{
+	// Custom (PtH-LMMS): a button with a MIDI trigger tells so in its tooltip
+	if (event->type() == QEvent::ToolTip)
+	{
+		if (const auto entry = MidiTriggerMap::instance()->entryFor(model()))
+		{
+			const QString base = toolTip();
+			QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(),
+				(base.isEmpty() ? QString() : base + "\n") + MidiTriggerMap::describe(*entry), this);
+			return true;
+		}
+	}
+	return QPushButton::event(event);
 }
 
 

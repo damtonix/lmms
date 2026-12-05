@@ -52,6 +52,7 @@
 #include "Keymap.h"
 #include "NotePlayHandle.h"
 #include "MidiClip.h"
+#include "MidiTriggerMap.h"
 #include "PatternEditor.h"
 #include "PatternStore.h"
 #include "PatternTrack.h"
@@ -901,6 +902,7 @@ void Song::clearProject()
 
 	Engine::projectJournal()->setJournalling( false );
 	setArrangementMarkers({}); // Custom
+	MidiTriggerMap::instance()->clear(); // Custom
 
 	if( m_playing )
 	{
@@ -1204,6 +1206,9 @@ void Song::loadProject( const QString & fileName )
 		}
 		node = node.nextSibling();
 	}
+
+	// Custom (PtH-LMMS): MIDI triggers (mute toggles), after tracks and mixer exist; old projects have none
+	MidiTriggerMap::instance()->restoreState(dataFile.content().firstChildElement(MidiTriggerMap::nodeName()));
 
 	// quirk for fixing projects with broken positions of Clips inside pattern tracks
 	Engine::patternStore()->fixIncorrectPositions();
@@ -1611,6 +1616,7 @@ bool Song::saveProjectFile(const QString & filename, bool withResources)
 	}
 
 	saveControllerStates( dataFile, dataFile.content() );
+	MidiTriggerMap::instance()->saveState(dataFile, dataFile.content()); // Custom (PtH-LMMS)
 
 	// Custom: arrangement markers
 	if (!m_arrangementMarkers.empty())
