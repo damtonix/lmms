@@ -108,7 +108,7 @@ MidiTriggerDialog::MidiTriggerDialog(QWidget* parent, BoolModel* target) :
 	auto layout = new QVBoxLayout(this);
 	auto title = new QLabel(QString("<b>%1</b>").arg(MidiTriggerMap::targetName(target).toHtmlEscaped()), this);
 	layout->addWidget(title);
-	auto info = new QLabel(tr("Jeder Druck auf das Pad (CC-Wert steigt auf 64 oder mehr) schaltet um: "
+	auto info = new QLabel(tr("Jeder Druck auf das Pad (CC-Wert steigt von 0 auf mehr als 0) schaltet um: "
 		"stumm \xe2\x86\x94 an. Das Loslassen wird ignoriert."), this);
 	info->setWordWrap(true);
 	layout->addWidget(info);

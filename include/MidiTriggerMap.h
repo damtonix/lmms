@@ -49,7 +49,7 @@ class MidiPort;
 /**
  * Maps (MIDI channel, CC number) to a mute button. Pads that only send "momentary" CC values
  * (127 when pressed, 0 when released) toggle the mute state: the trigger fires on the rising edge
- * (value goes from < 64 to >= 64), the release only re-arms it.
+ * (value goes from 0 to > 0), the release only re-arms it.
  *
  * Unlike a controller connection the target is not controlled permanently: a trigger does exactly
  * what a mouse click does, so the button stays usable by hand, by solo and by automation.
@@ -104,7 +104,7 @@ public:
 	void processInEvent(const MidiEvent& event, const TimePos& time = TimePos(), f_cnt_t offset = 0) override;
 	void processOutEvent(const MidiEvent&, const TimePos& = TimePos(), f_cnt_t = 0) override {}
 
-	//! Learn mode: every CC (pressed, value >= 64) is reported via ccReceived instead of firing triggers
+	//! Learn mode: every CC (pressed, value > 0) is reported via ccReceived instead of firing triggers
 	void setLearning(bool learning) { m_learning = learning; }
 
 signals:

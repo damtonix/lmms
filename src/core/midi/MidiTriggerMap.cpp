@@ -43,7 +43,7 @@ namespace lmms
 namespace
 {
 
-constexpr unsigned char PressThreshold = 64;
+constexpr unsigned char PressThreshold = 1; // any value > 0 counts as pressed (soft pad hits too)
 
 const char* kindName(MidiTriggerMap::TargetKind kind)
 {
@@ -317,7 +317,7 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 		const auto lock = std::lock_guard{m_mutex};
 		auto& last = m_lastValues[channel * MidiControllerCount + controller];
 		rising = last < PressThreshold && value >= PressThreshold;
-		last = value; // a release (value < 64) only re-arms the trigger
+		last = value; // a release (value 0) only re-arms the trigger
 		if (!rising) { return; }
 
 		if (!m_learning)
