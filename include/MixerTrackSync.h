@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QTimer>
 
+#include <set>
+
 namespace lmms
 {
 class Track;
@@ -61,10 +63,15 @@ public slots:
 
 private:
 	void watchTrack(Track* track);
+	//! Custom: mute of an instrument track <-> mute of its own mixer channel
+	void linkMutes();
+	void trackMuteChanged();
+	void channelMuteChanged();
 
 	MixerView* m_view;
 	QTimer m_timer;
 	bool m_running = false;
+	std::set<const void*> m_linkedMutes; //!< mute models already linked (initial state merged once)
 };
 
 } // namespace lmms::gui

@@ -379,8 +379,89 @@ void MixerTrackSync::sync()
 		for (int i = 0; i < mx->numChannels(); ++i) { m_view->updateMixerChannel(i); }
 	}
 
+	linkMutes(); // Custom
+
 	Engine::projectJournal()->setJournalling(journalling);
 	m_running = false;
+}
+
+
+
+
+void MixerTrackSync::linkMutes()
+{
+	// queued: automation playback changes a mute in the audio thread, the partner follows in the GUI thread
+	// (and the partner's own change comes back with the same value, which emits nothing: no ping-pong)
+	const auto type = static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection);
+	Mixer* mx = Engine::mixer();
+	for (int i = 1; i < mx->numChannels(); ++i)
+	{
+		MixerChannel* ch = mx->mixerChannel(i);
+		auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
+		if (instrument == nullptr) { continue; }
+		BoolModel* trackMute = instrument->getMutedModel();
+		connect(trackMute, &BoolModel::dataChanged, this, &MixerTrackSync::trackMuteChanged, type);
+		connect(&ch->m_muteModel, &BoolModel::dataChanged, this, &MixerTrackSync::channelMuteChanged, type);
+
+		// first time: one state for both (muted if either was muted)
+		const bool newTrack = m_linkedMutes.insert(trackMute).second;
+		const bool newChannel = m_linkedMutes.insert(&ch->m_muteModel).second;
+		if (newTrack || newChannel)
+		{
+			if (trackMute->value() != ch->m_muteModel.value())
+			{
+				trackMute->setValue(true);
+				ch->m_muteModel.setValue(true);
+			}
+		}
+	}
+}
+
+
+
+
+void MixerTrackSync::trackMuteChanged()
+{
+	auto model = qobject_cast<BoolModel*>(sender());
+	if (model == nullptr) { return; }
+	for (const auto& tracks : {Engine::getSong()->tracks(), Engine::patternStore()->tracks()})
+	{
+		for (Track* track : tracks)
+		{
+			if (track->getMutedModel() != model || dynamic_cast<InstrumentTrack*>(track) == nullptr) { continue; }
+			Mixer* mx = Engine::mixer();
+			for (int i = 1; i < mx->numChannels(); ++i)
+			{
+				MixerChannel* ch = mx->mixerChannel(i);
+				if (ch->m_ownerUid == track->uid() && ch->m_muteModel.value() != model->value())
+				{
+					ch->m_muteModel.setValue(model->value());
+				}
+			}
+			return;
+		}
+	}
+}
+
+
+
+
+void MixerTrackSync::channelMuteChanged()
+{
+	auto model = qobject_cast<BoolModel*>(sender());
+	if (model == nullptr) { return; }
+	Mixer* mx = Engine::mixer();
+	for (int i = 1; i < mx->numChannels(); ++i)
+	{
+		MixerChannel* ch = mx->mixerChannel(i);
+		if (&ch->m_muteModel != model) { continue; }
+		if (auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
+			instrument && instrument->getMutedModel()->value() != model->value())
+		{
+			instrument->getMutedModel()->setValue(model->value());
+		}
+		return;
+	}
 }
 
 } // namespace lmms::gui
