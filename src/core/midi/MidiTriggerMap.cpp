@@ -98,6 +98,7 @@ MidiTriggerMap::MidiTriggerMap() :
 	connect(m_port.get(), &MidiPort::readablePortsChanged, this, &MidiTriggerMap::subscribeAllPorts,
 		Qt::QueuedConnection);
 	subscribeAllPorts();
+	qInfo("MIDI-Trigger: Eingaenge: %s", qPrintable(QStringList(m_port->readablePorts().keys()).join(", ")));
 }
 
 
@@ -428,6 +429,10 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 				}
 			}
 		}
+		// Custom: diagnosis in logs/lmms-session.log (one line per pad press, not per knob movement)
+		qInfo("MIDI-Trigger: CC gedrueckt ch=%d cc=%d wert=%d -> %d Treffer (learning=%d, eintraege=%d)",
+			channel + 1, controller, value, static_cast<int>(fire.size()), m_learning ? 1 : 0,
+			static_cast<int>(m_entries.size()));
 	}
 
 	MidiClient* client = Engine::audioEngine()->midiClient();
@@ -451,8 +456,18 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 				}(); e && (e->device.isEmpty() || e->device == device))
 			{
 				// Ctrl held: the GUI selects the target for switching clip variants instead
-				if (m_selectHandler && e->target && m_selectHandler(e->target)) { return; }
+				if (m_selectHandler && e->target && m_selectHandler(e->target))
+				{
+					qInfo("MIDI-Trigger: id=%d von Strg/Alt-Auswahl uebernommen (kein Mute)", id);
+					return;
+				}
+				qInfo("MIDI-Trigger: id=%d schaltet um (ziel=%s)", id, e->target ? "ok" : "geloescht");
 				toggle(id);
+			}
+			else
+			{
+				qInfo("MIDI-Trigger: id=%d nicht ausgeloest (eintrag weg oder geraet '%s' passt nicht)", id,
+					qPrintable(device));
 			}
 		}, Qt::QueuedConnection);
 	}
