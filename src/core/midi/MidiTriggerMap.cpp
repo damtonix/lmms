@@ -402,20 +402,6 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 		rising = last < PressThreshold && value >= PressThreshold;
 		last = value; // a release (value 0) only re-arms the trigger
 
-		// Custom: Alt mode - every other knob / fader (not a trigger pad) goes to the GUI (volume of the selection)
-		if (m_forwardKnobs && !m_learning && m_knobHandler)
-		{
-			const bool isTrigger = std::ranges::any_of(m_entries, [&](const Entry& e) {
-				return e.controller == controller && (e.channel == 0 || e.channel == channel + 1);
-			});
-			if (!isTrigger)
-			{
-				QMetaObject::invokeMethod(this, [this, channel, controller, value] {
-					if (m_knobHandler) { m_knobHandler(channel + 1, controller, value); }
-				}, Qt::QueuedConnection);
-				return;
-			}
-		}
 		if (!rising) { return; }
 
 		if (!m_learning)
@@ -455,7 +441,7 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 					return it == m_entries.end() ? std::nullopt : std::optional<Entry>{*it};
 				}(); e && (e->device.isEmpty() || e->device == device))
 			{
-				// Alt held: the GUI selects the target (volume knob, clip variants) instead
+				// Alt held: the GUI selects the target (focus in the mixer, clip variants) instead
 				if (m_selectHandler && e->target && m_selectHandler(e->target))
 				{
 					qInfo("MIDI-Trigger: id=%d von Strg/Alt-Auswahl uebernommen (kein Mute)", id);

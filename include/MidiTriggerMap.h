@@ -100,9 +100,6 @@ public:
 	//! Custom: the GUI decides per fired MIDI trigger whether it selects the target (Ctrl held, clip
 	//! variants) instead of toggling it; returns true when it took the trigger
 	void setSelectHandler(std::function<bool(BoolModel*)> handler) { m_selectHandler = std::move(handler); }
-	//! Custom: while enabled, every CC that is no trigger pad is handed to the knob handler (GUI thread)
-	void setKnobHandler(std::function<void(int channel, int controller, int value)> handler) { m_knobHandler = std::move(handler); }
-	void setForwardKnobs(bool forward) { m_forwardKnobs = forward; }
 	static QString keyName(int key);
 	void removeTrigger(const BoolModel* target);
 	void removeEntry(int id);
@@ -144,8 +141,6 @@ private:
 	std::atomic<bool> m_learning{false};
 	std::unique_ptr<MidiPort> m_port;
 	std::function<bool(BoolModel*)> m_selectHandler;
-	std::function<void(int, int, int)> m_knobHandler;
-	std::atomic<bool> m_forwardKnobs{false};
 };
 
 
