@@ -455,7 +455,7 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 					return it == m_entries.end() ? std::nullopt : std::optional<Entry>{*it};
 				}(); e && (e->device.isEmpty() || e->device == device))
 			{
-				// Ctrl held: the GUI selects the target for switching clip variants instead
+				// Alt held: the GUI selects the target (volume knob, clip variants) instead
 				if (m_selectHandler && e->target && m_selectHandler(e->target))
 				{
 					qInfo("MIDI-Trigger: id=%d von Strg/Alt-Auswahl uebernommen (kein Mute)", id);

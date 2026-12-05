@@ -29,6 +29,7 @@ SET(LMMS_SRCS
 	gui/MidiCCRackView.cpp
 	gui/MidiSetupWidget.cpp
 	gui/MixerChannelView.cpp
+	gui/MixerChannelLink.cpp
 	gui/MixerView.cpp
 	gui/MuteRecorder.cpp
 	gui/MixerTrackSync.cpp

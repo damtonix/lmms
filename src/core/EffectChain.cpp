@@ -174,6 +174,7 @@ void EffectChain::moveDown( Effect * _effect )
 		auto it = std::ranges::find(m_effects, _effect);
 		assert(it != m_effects.end());
 		std::swap(*std::next(it), *it);
+		emit orderChanged(); // Custom
 	}
 }
 
@@ -187,6 +188,7 @@ void EffectChain::moveUp( Effect * _effect )
 		auto it = std::ranges::find(m_effects, _effect);
 		assert(it != m_effects.end());
 		std::swap(*std::prev(it), *it);
+		emit orderChanged(); // Custom
 	}
 }
 

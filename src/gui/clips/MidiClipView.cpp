@@ -285,7 +285,7 @@ void MidiClipView::constructContextMenu( QMenu * _cm )
 				});
 		}
 		variants->addSeparator();
-		auto hint = variants->addAction(tr("Live: Strg halten, Trigger (CC/KEY) dr\xc3\xbc" "cken, dann Strg+\xe2\x86\x90/\xe2\x86\x92"));
+		auto hint = variants->addAction(tr("Live: Alt halten, Trigger (CC/KEY) dr\xc3\xbc" "cken, dann Alt+\xe2\x86\x90/\xe2\x86\x92"));
 		hint->setEnabled(false);
 	}
 	_cm->addSeparator();

@@ -830,6 +830,7 @@ void Mixer::clearChannel(mix_ch_t index)
 	ch->m_soloModel.setDisplayName( ch->m_name + ">" + tr( "Solo" ) );
 	ch->setColor(std::nullopt);
 	ch->m_ownerUid.clear();
+	ch->m_linkGroup = 0; // Custom
 	ch->m_busOwnerUid.clear();
 
 	// send only to master
@@ -869,6 +870,7 @@ void Mixer::saveSettings( QDomDocument & _doc, QDomElement & _this )
 		mixch.setAttribute("num", static_cast<qulonglong>(i));
 		mixch.setAttribute( "name", ch->m_name );
 		if (const auto& color = ch->color()) { mixch.setAttribute("color", color->name()); }
+		if (ch->m_linkGroup > 0) { mixch.setAttribute("pthlink", ch->m_linkGroup); } // Custom
 		if (ch->isTrackChannel())
 		{
 			mixch.setAttribute("owner", ch->m_ownerUid);
@@ -922,6 +924,7 @@ void Mixer::loadSettings( const QDomElement & _this )
 		m_mixerChannels[num]->m_name = mixch.attribute( "name" );
 		m_mixerChannels[num]->m_ownerUid = mixch.attribute("owner");
 		m_mixerChannels[num]->m_busOwnerUid = mixch.attribute("busowner");
+		m_mixerChannels[num]->m_linkGroup = std::max(0, mixch.attribute("pthlink", "0").toInt()); // Custom
 		if (mixch.hasAttribute("color"))
 		{
 			m_mixerChannels[num]->setColor(QColor{mixch.attribute("color")});

@@ -83,6 +83,7 @@ protected:
 
 private:
 	void modelChanged() override;
+	void updateEffectRack(); //!< Custom: effects of the track's own mixer channel
 
 	SampleTrack * m_track;
 	SampleTrackView * m_stv;

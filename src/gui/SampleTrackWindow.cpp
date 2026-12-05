@@ -33,6 +33,8 @@
 
 #include "AutomatableButton.h"
 #include "EffectRackView.h"
+#include "EffectChain.h"
+#include "MixerChannelLink.h"
 #include "Engine.h"
 #include "embed.h"
 #include "GuiApplication.h"
@@ -153,13 +155,8 @@ SampleTrackWindow::SampleTrackWindow(SampleTrackView* stv)
 
 	vlayout->addWidget(generalSettingsWidget);
 	vlayout->addWidget(m_effectRack);
-	// Custom (PtH-LMMS): effects only live in the track's mixer channel (except in old, not migrated projects)
-	m_effectRack->setVisible(Engine::getSong()->legacyMixer());
-	connect(Engine::getSong(), &Song::legacyMixerChanged, this, [this] {
-		m_effectRack->setVisible(Engine::getSong()->legacyMixer());
-		adjustSize();
-		if (parentWidget() != nullptr) { parentWidget()->adjustSize(); }
-	});
+	// Custom (PtH-LMMS): the rack shows the effects of the track's own mixer channel (same chain)
+	connect(Engine::getSong(), &Song::legacyMixerChanged, this, &SampleTrackWindow::updateEffectRack);
 
 
 	setModel(stv->model());
@@ -190,6 +187,16 @@ void SampleTrackWindow::setSampleTrackView(SampleTrackView* tv)
 
 
 
+void SampleTrackWindow::updateEffectRack()
+{
+	if (m_track == nullptr) { return; }
+	EffectChain* chain = MixerChannelLink::effectsForTrack(m_track);
+	if (chain != nullptr && m_effectRack->model() != chain) { m_effectRack->setModel(chain); }
+}
+
+
+
+
 void SampleTrackWindow::modelChanged()
 {
 	m_track = castModel<SampleTrack>();
@@ -203,6 +210,9 @@ void SampleTrackWindow::modelChanged()
 
 	m_volumeKnob->setModel(&m_track->m_volumeModel);
 	m_panningKnob->setModel(&m_track->m_panningModel);
+	updateEffectRack(); // Custom
+	connect(&m_track->m_mixerChannelModel, &IntModel::dataChanged, this, &SampleTrackWindow::updateEffectRack,
+		Qt::UniqueConnection);
 	m_mixerChannelNumber->setModel(&m_track->m_mixerChannelModel);
 
 	updateName();

@@ -359,6 +359,7 @@ public:
 	}
 	
 	BoolModel* getMutedModel();
+	BoolModel* getSoloModel() { return &m_soloModel; } //!< Custom (solo linked with the mixer channel)
 
 public slots:
 	virtual void setName(const QString& newName);

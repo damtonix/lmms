@@ -67,6 +67,8 @@ private:
 	void linkMutes();
 	void trackMuteChanged();
 	void channelMuteChanged();
+	void trackSoloChanged();
+	void channelSoloChanged();
 
 	MixerView* m_view;
 	QTimer m_timer;

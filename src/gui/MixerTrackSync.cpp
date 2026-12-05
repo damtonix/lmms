@@ -10,6 +10,7 @@
 #include <set>
 
 #include <QApplication>
+#include <QThread>
 #include <QDomDocument>
 
 #include "AudioBusHandle.h"
@@ -402,6 +403,11 @@ void MixerTrackSync::linkMutes()
 		BoolModel* trackMute = instrument->getMutedModel();
 		connect(trackMute, &BoolModel::dataChanged, this, &MixerTrackSync::trackMuteChanged, type);
 		connect(&ch->m_muteModel, &BoolModel::dataChanged, this, &MixerTrackSync::channelMuteChanged, type);
+		// solo: direct, so each solo logic saves the mute states before the other one changed them
+		// (track solo and mixer solo both remember "muted before solo" and restore it)
+		const auto direct = static_cast<Qt::ConnectionType>(Qt::DirectConnection | Qt::UniqueConnection);
+		connect(instrument->getSoloModel(), &BoolModel::dataChanged, this, &MixerTrackSync::trackSoloChanged, direct);
+		connect(&ch->m_soloModel, &BoolModel::dataChanged, this, &MixerTrackSync::channelSoloChanged, direct);
 
 		// first time: one state for both (muted if either was muted)
 		const bool newTrack = m_linkedMutes.insert(trackMute).second;
@@ -440,6 +446,55 @@ void MixerTrackSync::trackMuteChanged()
 			}
 			return;
 		}
+	}
+}
+
+
+
+
+void MixerTrackSync::trackSoloChanged()
+{
+	if (QThread::currentThread() != qApp->thread()) { return; }
+	auto model = qobject_cast<BoolModel*>(sender());
+	if (model == nullptr) { return; }
+	for (const auto& tracks : {Engine::getSong()->tracks(), Engine::patternStore()->tracks()})
+	{
+		for (Track* track : tracks)
+		{
+			if (track->getSoloModel() != model || dynamic_cast<InstrumentTrack*>(track) == nullptr) { continue; }
+			Mixer* mx = Engine::mixer();
+			for (int i = 1; i < mx->numChannels(); ++i)
+			{
+				MixerChannel* ch = mx->mixerChannel(i);
+				if (ch->m_ownerUid == track->uid() && ch->m_soloModel.value() != model->value())
+				{
+					ch->m_soloModel.setValue(model->value());
+				}
+			}
+			return;
+		}
+	}
+}
+
+
+
+
+void MixerTrackSync::channelSoloChanged()
+{
+	if (QThread::currentThread() != qApp->thread()) { return; }
+	auto model = qobject_cast<BoolModel*>(sender());
+	if (model == nullptr) { return; }
+	Mixer* mx = Engine::mixer();
+	for (int i = 1; i < mx->numChannels(); ++i)
+	{
+		MixerChannel* ch = mx->mixerChannel(i);
+		if (&ch->m_soloModel != model) { continue; }
+		if (auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
+			instrument && instrument->getSoloModel()->value() != model->value())
+		{
+			instrument->getSoloModel()->setValue(model->value());
+		}
+		return;
 	}
 }
 

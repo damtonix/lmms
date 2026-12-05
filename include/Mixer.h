@@ -95,6 +95,8 @@ public:
 	//! Custom: uid of the group whose channel is this channel's fixed bus ("" = master)
 	QString m_busOwnerUid;
 	bool isTrackChannel() const { return !m_ownerUid.isEmpty(); }
+	//! Custom: coupling group (0 = not coupled); channels of one group share effects and fader
+	int m_linkGroup = 0;
 
 	std::atomic_size_t m_dependenciesMet;
 	void incrementDeps();

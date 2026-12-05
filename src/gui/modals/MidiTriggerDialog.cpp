@@ -593,11 +593,6 @@ bool keyIsAssigned(int key)
 class VariantSwitcher
 {
 public:
-	static bool ctrlHeld()
-	{
-		return QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier;
-	}
-
 	static bool hasSelection()
 	{
 		std::erase_if(s_tracks, [](const QPointer<Track>& t) { return t.isNull(); });
@@ -607,7 +602,7 @@ public:
 	static void clear() { s_tracks.clear(); }
 
 	//! Adds the track(s) behind a trigger target to the selection
-	static void select(BoolModel* target)
+	static void select(BoolModel* target, bool quiet = false)
 	{
 		const auto where = MidiTriggerMap::locate(target);
 		if (!where) { return; }
@@ -637,11 +632,12 @@ public:
 			if (std::ranges::none_of(s_tracks, [t](const QPointer<Track>& p) { return p == t; })) { s_tracks.emplace_back(t); }
 		}
 
+		if (quiet) { return; }
 		QStringList names;
 		for (const auto& t : s_tracks) { if (t) { names << t->name(); } }
 		showMessage(QObject::tr("Varianten umschalten"),
 			names.isEmpty() ? QObject::tr("Keine Instrument-Spur zu diesem Trigger.")
-				: QObject::tr("%1\nStrg halten, \xe2\x86\x90 / \xe2\x86\x92 wechselt A, B, C \xe2\x80\xa6").arg(names.join(", ")),
+				: QObject::tr("%1\nAlt halten, \xe2\x86\x90 / \xe2\x86\x92 wechselt A, B, C \xe2\x80\xa6").arg(names.join(", ")),
 			embed::getIconPixmap("pattern_track"), 2500);
 	}
 
@@ -742,7 +738,7 @@ public:
 		}
 		names.removeDuplicates();
 		show(QObject::tr("Lautst\xc3\xa4rke"), volume == nullptr ? QObject::tr("Dieses Ziel hat keine Lautst\xc3\xa4rke.")
-			: QObject::tr("%1\nAlt halten und einen MIDI-Regler drehen.").arg(names.join(", ")));
+			: QObject::tr("%1\nAlt halten: MIDI-Regler = Lautst\xc3\xa4rke (max. 0 dB), \xe2\x86\x90 / \xe2\x86\x92 = Variante A, B, C \xe2\x80\xa6").arg(names.join(", ")));
 	}
 
 	static void knobMoved(int /*channel*/, int /*controller*/, int value)
@@ -752,7 +748,9 @@ public:
 		QStringList lines;
 		for (const auto& model : s_models)
 		{
-			const float v = model->minValue() + (model->maxValue() - model->minValue()) * value / 127.f;
+			// the top of the knob is unity gain (0 dB / 100 %), never above: no overdriving
+			const float top = std::min(model->maxValue(), model->maxValue() <= 2.f ? 1.f : 100.f);
+			const float v = model->minValue() + (top - model->minValue()) * value / 127.f;
 			model->setValue(v);
 			// mixer faders are linear 0..2 (1 = 0 dB): show dB; track volumes are percent
 			const float now = model->value();
@@ -809,8 +807,8 @@ public:
 		if (type == QEvent::KeyRelease)
 		{
 			// letting go of Ctrl ends the variant selection
-			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Control) { VariantSwitcher::clear(); }
-			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) { VolumeSelector::clear(); }
+			// letting go of Alt ends the selection (variants and volume)
+			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) { VariantSwitcher::clear(); VolumeSelector::clear(); }
 			return false;
 		}
 		if (type == QEvent::ApplicationDeactivate) { VariantSwitcher::clear(); VolumeSelector::clear(); return false; }
@@ -824,8 +822,8 @@ public:
 		if (isTextInput(QApplication::focusWidget()) || isTextInput(static_cast<QWidget*>(watched))) { return false; }
 		if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) { return false; }
 
-		// Ctrl + Left/Right: rotate the variants of the selected tracks
-		if (mods == Qt::ControlModifier && (keyEvent->key() == Qt::Key_Left || keyEvent->key() == Qt::Key_Right)
+		// Alt + Left/Right: rotate the variants of the selected tracks
+		if (mods == Qt::AltModifier && (keyEvent->key() == Qt::Key_Left || keyEvent->key() == Qt::Key_Right)
 			&& VariantSwitcher::hasSelection())
 		{
 			if (type == QEvent::ShortcutOverride) { event->accept(); return true; }
@@ -833,22 +831,8 @@ public:
 			return true;
 		}
 
-		// Ctrl + assigned key: select its tracks (no mute toggle). Shortcuts (Ctrl+S ...) keep priority:
-		// the override is not taken, so only keys without a shortcut arrive here as a key press.
-		if (mods == Qt::ControlModifier && MidiTriggerMap::isSupportedKey(keyEvent->key()))
-		{
-			if (type == QEvent::ShortcutOverride || !keyIsAssigned(keyEvent->key())) { return false; }
-			if (!keyEvent->isAutoRepeat())
-			{
-				for (const auto& e : MidiTriggerMap::instance()->entries())
-				{
-					if (e.key == keyEvent->key() && e.target) { VariantSwitcher::select(e.target); }
-				}
-			}
-			return true;
-		}
-
-		// Alt + assigned key: select its channel for the volume knob (wins over menu mnemonics like Alt+F)
+		// Alt + assigned key: select its channel/tracks: MIDI knobs set the volume, Alt+arrows switch the clip
+		// variants (wins over menu mnemonics like Alt+F, only for assigned keys)
 		if (mods == Qt::AltModifier && MidiTriggerMap::isSupportedKey(keyEvent->key()) && keyIsAssigned(keyEvent->key()))
 		{
 			if (type == QEvent::ShortcutOverride) { event->accept(); return true; }
@@ -856,7 +840,11 @@ public:
 			{
 				for (const auto& e : MidiTriggerMap::instance()->entries())
 				{
-					if (e.key == keyEvent->key() && e.target) { VolumeSelector::select(e.target); }
+					if (e.key == keyEvent->key() && e.target)
+					{
+						VariantSwitcher::select(e.target, true);
+						VolumeSelector::select(e.target);
+					}
 				}
 			}
 			return true;
@@ -889,9 +877,13 @@ void MidiTriggerDialog::installKeyHandler()
 	qApp->installEventFilter(s_filter);
 	// a MIDI trigger fired while Ctrl is held selects its tracks for switching clip variants (no toggle)
 	MidiTriggerMap::instance()->setSelectHandler([](BoolModel* target) {
-		if (VariantSwitcher::ctrlHeld()) { VariantSwitcher::select(target); return true; }
-		// Alt held: the channel's volume follows the next MIDI knob
-		if (VolumeSelector::altHeld()) { VolumeSelector::select(target); return true; }
+		// Alt held: select (MIDI knobs = volume, Alt+arrows = clip variants) instead of toggling mute
+		if (VolumeSelector::altHeld())
+		{
+			VariantSwitcher::select(target, true);
+			VolumeSelector::select(target);
+			return true;
+		}
 		return false;
 	});
 	MidiTriggerMap::instance()->setKnobHandler(&VolumeSelector::knobMoved);

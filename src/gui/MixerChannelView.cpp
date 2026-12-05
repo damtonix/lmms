@@ -25,6 +25,7 @@
 #include "MixerChannelView.h"
 #include "MidiTriggerDialog.h"
 #include "MuteRecorder.h"
+#include "MixerChannelLink.h"
 
 #include <QCheckBox>
 #include <QFont>
@@ -107,6 +108,14 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	const auto mixerChannel = Engine::mixer()->mixerChannel(channelIndex);
 	const auto mixerName = mixerChannel->m_name;
 	setToolTip(mixerName);
+	// Custom: coupled channels show it (badge + tooltip)
+	connect(MixerChannelLink::instance(), &MixerChannelLink::linksChanged, this, [this] {
+		QStringList names;
+		for (int i : MixerChannelLink::partners(this->channelIndex())) { names << Engine::mixer()->mixerChannel(i)->m_name; }
+		const QString own = this->mixerChannel()->m_name;
+		setToolTip(names.isEmpty() ? own : tr("%1\nGekoppelt mit: %2 (Effekte und Fader)").arg(own, names.join(", ")));
+		update();
+	});
 
 	m_renameLineEdit = new QLineEdit{mixerName, nullptr};
 	m_renameLineEdit->setFixedWidth(65);
@@ -215,6 +224,40 @@ void MixerChannelView::contextMenuEvent(QContextMenuEvent*)
 		embed::getIconPixmap("cancel"), tr("Remove &unused channels"), this, &MixerChannelView::removeUnusedChannels);
 	contextMenu->addSeparator();
 
+	// Custom (PtH-LMMS): couple ("entangle") channels: shared effects and fader
+	if (!isMasterChannel())
+	{
+		auto linkMenu = contextMenu->addMenu(tr("Koppeln mit (Effekte + Fader)"));
+		const int self = channelIndex();
+		const auto partners = MixerChannelLink::partners(self);
+		Mixer* mx = Engine::mixer();
+		for (int i = 1; i < static_cast<int>(mx->numChannels()); ++i)
+		{
+			if (i == self) { continue; }
+			auto action = linkMenu->addAction(QString("%1: %2").arg(i).arg(mx->mixerChannel(i)->m_name));
+			action->setCheckable(true);
+			action->setChecked(std::ranges::find(partners, i) != partners.end());
+			connect(action, &QAction::triggered, this, [this, self, i](bool on) {
+				if (!on) { MixerChannelLink::instance()->unlink(self); return; }
+				if (!mixerChannel()->m_fxChain.isEmpty()
+					&& QMessageBox::question(this, tr("Kan\xc3\xa4le koppeln"),
+						tr("Dieser Kanal \xc3\xbc" "bernimmt die Effekte und den Fader von Kanal %1. "
+							"Seine eigenen Effekte werden dabei ersetzt.\n\nFortfahren?").arg(i)) != QMessageBox::Yes)
+				{
+					return;
+				}
+				MixerChannelLink::instance()->link(self, i);
+			});
+		}
+		if (!partners.empty())
+		{
+			linkMenu->addSeparator();
+			linkMenu->addAction(embed::getIconPixmap("edit_unlink"), tr("Kopplung l\xc3\xb6sen"), this,
+				[self] { MixerChannelLink::instance()->unlink(self); });
+		}
+		contextMenu->addSeparator();
+	}
+
 	// Custom (PtH-LMMS): record mute changes live as automation (instrument channels only)
 	{
 		auto rec = contextMenu->addAction(embed::getIconPixmap("record"),
@@ -285,7 +328,9 @@ void MixerChannelView::paintEvent(QPaintEvent*)
 			: track->type() == Track::Type::Sample ? "sample_track" : "instrument_track";
 		// below the channel number, above the name
 		const auto lcd = m_channelNumberLcd->geometry();
-		painter.drawPixmap(lcd.center().x() - 7, lcd.bottom() + 5, embed::getIconPixmap(icon, 14, 14));
+		// coupled: the icon moves left, the coupling badge sits right of it
+		const int shift = channel->m_linkGroup > 0 && !MixerChannelLink::partners(channelIndex()).empty() ? 7 : 0;
+		painter.drawPixmap(lcd.center().x() - 7 - shift, lcd.bottom() + 5, embed::getIconPixmap(icon, 14, 14));
 	}
 	else if (const auto group = MixerTrackSync::groupFedBy(channel))
 	{
@@ -294,6 +339,25 @@ void MixerChannelView::paintEvent(QPaintEvent*)
 		QColor returnColor = groupColor;
 		returnColor.setAlpha(170);
 		for (int y = 2; y < height - 2; y += 8) { painter.fillRect(2, y, 2, std::min(5, height - 2 - y), returnColor); }
+	}
+
+	// Custom: coupled channels: stripe on the right and a numbered badge in the color of their group
+	if (channel->m_linkGroup > 0 && !MixerChannelLink::partners(channelIndex()).empty())
+	{
+		const QColor linkColor = MixerChannelLink::groupColor(channel->m_linkGroup);
+		painter.fillRect(width - 5, 2, 3, height - 4, linkColor);
+		const auto lcd = m_channelNumberLcd->geometry();
+		const QRect badge(lcd.center().x() + 1, lcd.bottom() + 5, 14, 14);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(linkColor);
+		painter.drawEllipse(badge);
+		QFont f = font();
+		f.setPixelSize(10);
+		f.setBold(true);
+		painter.setFont(f);
+		painter.setPen(QColor(20, 20, 20));
+		painter.drawText(badge, Qt::AlignCenter, QString::number(channel->m_linkGroup));
 	}
 }
 

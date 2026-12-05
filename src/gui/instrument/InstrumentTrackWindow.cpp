@@ -38,6 +38,8 @@
 #include "ConfigManager.h"
 #include "DataFile.h"
 #include "EffectRackView.h"
+#include "EffectChain.h"
+#include "MixerChannelLink.h"
 #include "embed.h"
 #include "Engine.h"
 #include "FileBrowser.h"
@@ -392,7 +394,10 @@ void InstrumentTrackWindow::modelChanged()
 	m_noteStackingView->setModel(&m_track->m_noteStacking);
 	m_arpeggioView->setModel(&m_track->m_arpeggio);
 	m_midiView->setModel(&m_track->m_midiPort);
-	m_effectView->setModel(m_track->m_audioBusHandle.effects());
+	// Custom: the FX tab shows the effects of the track's own mixer channel (same chain, "entangled")
+	updateEffectTab();
+	connect(m_track->mixerChannelModel(), &IntModel::dataChanged, this, &InstrumentTrackWindow::updateEffectTab,
+		Qt::UniqueConnection);
 	m_tuningView->pitchGroupBox()->setModel(&m_track->m_useMasterPitchModel);
 	m_tuningView->microtunerGroupBox()->setModel(m_track->m_microtuner.enabledModel());
 	m_tuningView->scaleCombo()->setModel(m_track->m_microtuner.scaleModel());
@@ -794,10 +799,13 @@ void InstrumentTrackWindow::updateSubWindow()
 
 void InstrumentTrackWindow::updateEffectTab()
 {
+	// Custom (PtH-LMMS): the tab is always there; it edits the effects of the track's own mixer channel
+	// (old, not migrated projects: the track's own effects)
 	constexpr int FxTab = 3;
-	const bool legacy = Engine::getSong()->legacyMixer();
-	if (legacy && !m_tabWidget->hasTab(FxTab)) { m_tabWidget->addTab(m_effectView, tr("Effects"), "fx_tab", FxTab); }
-	else if (!legacy && m_tabWidget->hasTab(FxTab)) { m_tabWidget->removeTab(FxTab); }
+	if (m_track == nullptr) { return; }
+	if (!m_tabWidget->hasTab(FxTab)) { m_tabWidget->addTab(m_effectView, tr("Effects"), "fx_tab", FxTab); }
+	EffectChain* chain = MixerChannelLink::effectsForTrack(m_track);
+	if (chain != nullptr && m_effectView->model() != chain) { m_effectView->setModel(chain); }
 }
 
 

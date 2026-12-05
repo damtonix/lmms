@@ -75,6 +75,8 @@ public:
 	bool moveAllEffectsTo(EffectChain& target);
 
 	bool isEmpty() const { return m_effects.empty(); }
+	//! Custom (PtH-LMMS): read access for coupled mixer channels
+	const std::vector<Effect*>& effects() const { return m_effects; }
 
 
 private:
@@ -89,6 +91,8 @@ private:
 
 signals:
 	void aboutToClear();
+	//! Custom: an effect was moved up/down (dataChanged is not emitted for that)
+	void orderChanged();
 
 } ;
 
