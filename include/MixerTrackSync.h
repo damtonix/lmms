@@ -63,7 +63,7 @@ public slots:
 
 private:
 	void watchTrack(Track* track);
-	//! Custom: mute of an instrument track <-> mute of its own mixer channel
+	//! Custom: mute/solo of an instrument, sample or group track <-> mute/solo of its own mixer channel
 	void linkMutes();
 	void trackMuteChanged();
 	void channelMuteChanged();

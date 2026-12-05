@@ -398,8 +398,9 @@ void MixerTrackSync::linkMutes()
 	for (int i = 1; i < mx->numChannels(); ++i)
 	{
 		MixerChannel* ch = mx->mixerChannel(i);
-		auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
-		if (instrument == nullptr) { continue; }
+		// instrument, sample and group tracks: the track and its own channel share mute and solo
+		Track* instrument = trackByUid(ch->m_ownerUid);
+		if (instrument == nullptr || !ownsChannel(instrument)) { continue; }
 		BoolModel* trackMute = instrument->getMutedModel();
 		connect(trackMute, &BoolModel::dataChanged, this, &MixerTrackSync::trackMuteChanged, type);
 		connect(&ch->m_muteModel, &BoolModel::dataChanged, this, &MixerTrackSync::channelMuteChanged, type);
@@ -434,7 +435,7 @@ void MixerTrackSync::trackMuteChanged()
 	{
 		for (Track* track : tracks)
 		{
-			if (track->getMutedModel() != model || dynamic_cast<InstrumentTrack*>(track) == nullptr) { continue; }
+			if (track->getMutedModel() != model || !ownsChannel(track)) { continue; }
 			Mixer* mx = Engine::mixer();
 			for (int i = 1; i < mx->numChannels(); ++i)
 			{
@@ -461,7 +462,7 @@ void MixerTrackSync::trackSoloChanged()
 	{
 		for (Track* track : tracks)
 		{
-			if (track->getSoloModel() != model || dynamic_cast<InstrumentTrack*>(track) == nullptr) { continue; }
+			if (track->getSoloModel() != model || !ownsChannel(track)) { continue; }
 			Mixer* mx = Engine::mixer();
 			for (int i = 1; i < mx->numChannels(); ++i)
 			{
@@ -489,8 +490,8 @@ void MixerTrackSync::channelSoloChanged()
 	{
 		MixerChannel* ch = mx->mixerChannel(i);
 		if (&ch->m_soloModel != model) { continue; }
-		if (auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
-			instrument && instrument->getSoloModel()->value() != model->value())
+		if (auto instrument = trackByUid(ch->m_ownerUid);
+			instrument && ownsChannel(instrument) && instrument->getSoloModel()->value() != model->value())
 		{
 			instrument->getSoloModel()->setValue(model->value());
 		}
@@ -510,8 +511,8 @@ void MixerTrackSync::channelMuteChanged()
 	{
 		MixerChannel* ch = mx->mixerChannel(i);
 		if (&ch->m_muteModel != model) { continue; }
-		if (auto instrument = dynamic_cast<InstrumentTrack*>(trackByUid(ch->m_ownerUid));
-			instrument && instrument->getMutedModel()->value() != model->value())
+		if (auto instrument = trackByUid(ch->m_ownerUid);
+			instrument && ownsChannel(instrument) && instrument->getMutedModel()->value() != model->value())
 		{
 			instrument->getMutedModel()->setValue(model->value());
 		}
