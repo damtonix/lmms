@@ -30,6 +30,7 @@
 #define LMMS_CONTROLLER_CONNECTION_H
 
 #include <QObject>
+#include <QPointer>
 
 #include "Controller.h"
 #include "JournallingObject.h"
@@ -41,6 +42,7 @@ namespace lmms
 {
 
 class ControllerConnection;
+class AutomatableModel;
 
 namespace gui
 {
@@ -92,6 +94,11 @@ public:
 
 	static void finalizeConnections();
 
+	//! Custom (PtH-LMMS): all connections and the model each one drives (for the MIDI overview)
+	static const ControllerConnectionVector& connections() { return s_connections; }
+	AutomatableModel* targetModel() const;
+	void setTargetModel(AutomatableModel* model);
+
 	void saveSettings( QDomDocument & _doc, QDomElement & _this ) override;
 	void loadSettings( const QDomElement & _this ) override;
 
@@ -115,6 +122,7 @@ protected:
 	int m_controllerId;
 	
 	bool m_ownsController;
+	QPointer<QObject> m_targetModel; // Custom
 
 	static ControllerConnectionVector s_connections;
 

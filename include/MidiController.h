@@ -65,6 +65,9 @@ public:
 	void loadSettings( const QDomElement & _this ) override;
 	QString nodeName() const override;
 
+	//! Custom (PtH-LMMS): read access for the MIDI overview
+	const MidiPort& midiPort() const { return m_midiPort; }
+
 	// Used by controllerConnectionDialog to copy
 	void subscribeReadablePorts( const MidiPort::Map & _map );
 

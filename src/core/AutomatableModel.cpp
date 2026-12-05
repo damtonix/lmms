@@ -502,6 +502,7 @@ void AutomatableModel::setControllerConnection( ControllerConnection* c )
 	m_controllerConnection = c;
 	if( c )
 	{
+		c->setTargetModel(this); // Custom (MIDI overview)
 		QObject::connect( m_controllerConnection, SIGNAL(valueChanged()),
 				this, SIGNAL(dataChanged()), Qt::DirectConnection );
 		QObject::connect( m_controllerConnection, SIGNAL(destroyed()), this, SLOT(unlinkControllerConnection()));

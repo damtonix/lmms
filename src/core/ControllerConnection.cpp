@@ -31,12 +31,25 @@
 
 #include "Song.h"
 #include "ControllerConnection.h"
+#include "AutomatableModel.h"
 
 namespace lmms
 {
 
 
 ControllerConnectionVector ControllerConnection::s_connections;
+
+
+AutomatableModel* ControllerConnection::targetModel() const
+{
+	return static_cast<AutomatableModel*>(m_targetModel.data());
+}
+
+
+void ControllerConnection::setTargetModel(AutomatableModel* model)
+{
+	m_targetModel = model;
+}
 
 
 
