@@ -27,6 +27,7 @@
 #include "MidiClient.h"
 #include "MidiPortMenu.h"
 #include "MidiTriggerDialog.h"
+#include "MidiTriggerMap.h"
 #include "MidiOverviewDialog.h"
 #include "MuteRecorder.h"
 
@@ -434,6 +435,22 @@ void MainWindow::finalize()
 	m_toolsMenu->addAction(embed::getIconPixmap("controller"), tr("MIDI-/Tasten-Trigger\xe2\x80\xa6"), this,
 		[this] { MidiTriggerManagerDialog::showDialog(this); });
 	MidiTriggerDialog::installKeyHandler(); // Custom: keyboard keys as mute toggles
+	{
+		// Custom: switch the keyboard triggers off for a while (typing names, ...); Ctrl+Alt+K from anywhere
+		auto keys = m_toolsMenu->addAction(tr("Tasten-Trigger aktiv"), this, [](bool on) {
+			MidiTriggerMap::instance()->setKeyTriggersEnabled(on);
+			TextFloat::displayMessage(tr("Tasten-Trigger"),
+				on ? tr("An: KEY-Tasten schalten Mute (Strg+Alt+K schaltet aus).")
+					: tr("Aus: Tasten tippen wieder ganz normal (Strg+Alt+K schaltet ein)."),
+				embed::getIconPixmap("piano"), 2500);
+		});
+		keys->setCheckable(true);
+		keys->setChecked(MidiTriggerMap::instance()->keyTriggersEnabled());
+		keys->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K));
+		keys->setShortcutContext(Qt::ApplicationShortcut);
+		this->addAction(keys); // the shortcut works while the menu is closed
+		connect(MidiTriggerMap::instance(), &MidiTriggerMap::keyTriggersEnabledChanged, keys, &QAction::setChecked);
+	}
 	{
 		// Custom: record mute changes of instrument mixer channels live as automation
 		auto rec = m_toolsMenu->addAction(embed::getIconPixmap("record"),

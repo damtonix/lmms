@@ -120,9 +120,19 @@ public:
 	//! Learn mode: every CC (pressed, value > 0) is reported via ccReceived instead of firing triggers
 	void setLearning(bool learning) { m_learning = learning; }
 
+	//! Custom: keyboard key triggers on/off (temporarily, e.g. while typing a lot; not saved)
+	bool keyTriggersEnabled() const { return m_keysEnabled; }
+	void setKeyTriggersEnabled(bool enabled)
+	{
+		if (m_keysEnabled == enabled) { return; }
+		m_keysEnabled = enabled;
+		emit keyTriggersEnabledChanged(enabled);
+	}
+
 signals:
 	void entriesChanged();
 	void ccReceived(int channel, int controller, const QString& device);
+	void keyTriggersEnabledChanged(bool enabled);
 
 private:
 	MidiTriggerMap();
@@ -139,6 +149,7 @@ private:
 	bool m_restoring = false;
 	std::array<unsigned char, 16 * 128> m_lastValues{};
 	std::atomic<bool> m_learning{false};
+	bool m_keysEnabled = true;
 	std::unique_ptr<MidiPort> m_port;
 	std::function<bool(BoolModel*)> m_selectHandler;
 };

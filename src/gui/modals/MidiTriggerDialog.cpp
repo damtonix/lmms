@@ -36,6 +36,9 @@
 #include <QApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QGraphicsProxyWidget>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 #include <QKeySequenceEdit>
 #include <QPlainTextEdit>
 #include <QTextEdit>
@@ -573,6 +576,16 @@ bool isTextInput(const QWidget* w)
 		return true;
 	}
 	if (auto combo = qobject_cast<const QComboBox*>(w); combo && combo->isEditable()) { return true; }
+	// a text field inside a graphics view (e.g. the rotated rename field of a mixer channel)
+	if (auto view = qobject_cast<const QGraphicsView*>(w); view && view->scene())
+	{
+		if (auto proxy = dynamic_cast<QGraphicsProxyWidget*>(view->scene()->focusItem()); proxy && proxy->widget())
+		{
+			QWidget* inner = proxy->widget()->focusWidget() ? proxy->widget()->focusWidget() : proxy->widget();
+			if (auto edit = qobject_cast<QLineEdit*>(inner)) { return !edit->isReadOnly(); }
+			if (isTextInput(inner)) { return true; }
+		}
+	}
 	// e.g. the line edit inside a spin box or an editable combo box
 	return w->parentWidget() && (qobject_cast<const QAbstractSpinBox*>(w->parentWidget())
 		|| qobject_cast<const QComboBox*>(w->parentWidget()));
@@ -833,6 +846,8 @@ public:
 
 		// Alt + assigned key: focus its mixer channel (Alt+Up/Down = fader) and select its tracks (Alt+Left/Right = clip
 		// variants (wins over menu mnemonics like Alt+F, only for assigned keys)
+		if (!MidiTriggerMap::instance()->keyTriggersEnabled()) { return false; } // switched off (Ctrl+Alt+K)
+
 		if (mods == Qt::AltModifier && MidiTriggerMap::isSupportedKey(keyEvent->key()) && keyIsAssigned(keyEvent->key()))
 		{
 			if (type == QEvent::ShortcutOverride) { event->accept(); return true; }
@@ -912,6 +927,7 @@ MidiTriggerKeyBox::MidiTriggerKeyBox(BoolModel* target, QWidget* parent, bool co
 	setToolTip(tr("Tasten-Trigger f\xc3\xbcr Mute: anklicken, dann 0\xe2\x80\x93" "9 oder A\xe2\x80\x93Z dr\xc3\xbc" "cken.\n"
 		"Entf/R\xc3\xbc" "cktaste = Taste entfernen, Esc = abbrechen.\n"
 		"Die Taste schaltet nur, wenn gerade kein Textfeld aktiv ist."));
+	connect(MidiTriggerMap::instance(), &MidiTriggerMap::keyTriggersEnabledChanged, this, &MidiTriggerKeyBox::refresh);
 	if (m_target)
 	{
 		connect(MidiTriggerMap::instance(), &MidiTriggerMap::entriesChanged, this, &MidiTriggerKeyBox::refresh);
@@ -947,8 +963,12 @@ void MidiTriggerKeyBox::refresh()
 		return;
 	}
 	const bool set = m_key != 0;
+	const bool enabled = MidiTriggerMap::instance()->keyTriggersEnabled();
 	setText(set ? MidiTriggerMap::keyName(m_key) : (m_compact ? tr("KEY") : tr("\xe2\x80\x93")));
-	setStyleSheet(set ? "QLineEdit { color: #ffc850; font-weight: bold; }" : "QLineEdit { color: #8c8c8c; }");
+	// keyboard triggers switched off: the key stays, but shown dimmed and struck through
+	setStyleSheet(!set ? "QLineEdit { color: #8c8c8c; }"
+		: enabled ? "QLineEdit { color: #ffc850; font-weight: bold; }"
+		: "QLineEdit { color: #7a6a40; font-weight: bold; text-decoration: line-through; }");
 }
 
 
