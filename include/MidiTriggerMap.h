@@ -27,6 +27,7 @@
 #include <QString>
 
 #include <array>
+#include <functional>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -96,6 +97,9 @@ public:
 	//! GUI thread: toggles all targets with this key, returns whether any key matched
 	bool triggerKey(int key);
 	static bool isSupportedKey(int key);
+	//! Custom: the GUI decides per fired MIDI trigger whether it selects the target (Ctrl held, clip
+	//! variants) instead of toggling it; returns true when it took the trigger
+	void setSelectHandler(std::function<bool(BoolModel*)> handler) { m_selectHandler = std::move(handler); }
 	static QString keyName(int key);
 	void removeTrigger(const BoolModel* target);
 	void removeEntry(int id);
@@ -136,6 +140,7 @@ private:
 	std::array<unsigned char, 16 * 128> m_lastValues{};
 	std::atomic<bool> m_learning{false};
 	std::unique_ptr<MidiPort> m_port;
+	std::function<bool(BoolModel*)> m_selectHandler;
 };
 
 

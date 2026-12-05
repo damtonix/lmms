@@ -524,7 +524,7 @@ QString Fader::getModelValueAsDbString() const
 	if (!newModel)
 	{
 		// model() was a dangling pointer, so return a sane default value.
-		return label.arg(tr("-inf"));
+		return label.arg(tr("-\xe2\x88\x9e"));
 	}
 	const auto value = newModel->value();
 
@@ -532,7 +532,7 @@ QString Fader::getModelValueAsDbString() const
 	{
 		if (value <= 0.)
 		{
-			return label.arg(tr("-inf"));
+			return label.arg(tr("-\xe2\x88\x9e"));
 		}
 		else
 		{

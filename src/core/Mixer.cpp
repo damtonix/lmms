@@ -741,6 +741,8 @@ void Mixer::masterMix( SampleFrame* _buf )
 		ch->m_muted = ch->m_muteModel.value() || ch->m_frozen; // Custom: frozen channels are skipped too
 		if( ch->m_muted ) // instantly "process" muted channels
 		{
+			// Custom (PtH-LMMS): a muted channel shows no level (doProcessing, which resets it, is skipped)
+			ch->m_peakLeft = ch->m_peakRight = 0.0f;
 			ch->processed();
 			ch->done();
 		}

@@ -71,7 +71,7 @@ void PeakIndicator::updatePeakDisplay()
 	// TODO Make the threshold configurable in the settings?
 	if (m_peak <= dbfsToAmp(-144.))
 	{
-		setText(tr("-inf"));
+		setText(tr("-\xe2\x88\x9e"));
 	}
 	else
 	{

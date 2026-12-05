@@ -144,6 +144,16 @@ public:
 
 	using Model::dataChanged;
 
+	//! Custom (PtH-LMMS): variants A, B, C ... of the clip's notes; the active one lives in m_notes
+	int variantCount() const { return std::max<int>(1, static_cast<int>(m_variants.size())); }
+	int activeVariant() const { return m_activeVariant; }
+	void setActiveVariant(int index);
+	//! Adds a variant after the last one (copy of the active one or empty) and activates it
+	void addVariant(bool copyActive);
+	//! Deletes the active variant (not the last remaining one)
+	void removeActiveVariant();
+	static QString variantName(int index);
+
 public slots:
 	void addSteps();
 	void cloneSteps();
@@ -174,6 +184,10 @@ private:
 	NoteVector m_notes;
 	int m_steps;
 	tick_t m_loopLength = 0; //!< Custom: virtual loop
+	//! Custom: notes of all variants; the slot of the active variant is empty (its notes are m_notes).
+	//! Empty vector = no variants (just A).
+	std::vector<NoteVector> m_variants;
+	int m_activeVariant = 0;
 
 	MidiClip * adjacentMidiClipByOffset(int offset) const;
 

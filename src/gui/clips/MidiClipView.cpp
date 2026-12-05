@@ -247,6 +247,49 @@ void MidiClipView::constructContextMenu( QMenu * _cm )
 	}
 	_cm->addSeparator();
 
+	// Custom (PtH-LMMS): variants A, B, C ... (switched live with Ctrl + trigger, then Ctrl + arrow keys)
+	{
+		const int count = m_clip->variantCount();
+		QMenu* variants = _cm->addMenu(embed::getIconPixmap("pattern_track"),
+			count > 1 ? tr("Varianten (%1 von %2)").arg(MidiClip::variantName(m_clip->activeVariant())).arg(count)
+				: tr("Varianten"));
+		for (int i = 0; i < count; ++i)
+		{
+			auto action = variants->addAction(tr("Variante %1").arg(MidiClip::variantName(i)), this, [this, i] {
+				m_clip->addJournalCheckPoint();
+				m_clip->setActiveVariant(i);
+			});
+			action->setCheckable(true);
+			action->setChecked(i == m_clip->activeVariant());
+		}
+		variants->addSeparator();
+		auto copy = variants->addAction(embed::getIconPixmap("edit_copy"),
+			tr("Neue Variante %1 (Kopie von %2)").arg(MidiClip::variantName(count), MidiClip::variantName(m_clip->activeVariant())),
+			this, [this] {
+				m_clip->addJournalCheckPoint();
+				m_clip->addVariant(true);
+			});
+		auto empty = variants->addAction(embed::getIconPixmap("add"), tr("Neue leere Variante %1").arg(MidiClip::variantName(count)),
+			this, [this] {
+				m_clip->addJournalCheckPoint();
+				m_clip->addVariant(false);
+			});
+		copy->setEnabled(count < 26);
+		empty->setEnabled(count < 26);
+		if (count > 1)
+		{
+			variants->addAction(embed::getIconPixmap("cancel"),
+				tr("Variante %1 l\xc3\xb6schen").arg(MidiClip::variantName(m_clip->activeVariant())), this, [this] {
+					m_clip->addJournalCheckPoint();
+					m_clip->removeActiveVariant();
+				});
+		}
+		variants->addSeparator();
+		auto hint = variants->addAction(tr("Live: Strg halten, Trigger (CC/KEY) dr\xc3\xbc" "cken, dann Strg+\xe2\x86\x90/\xe2\x86\x92"));
+		hint->setEnabled(false);
+	}
+	_cm->addSeparator();
+
 	_cm->addAction( embed::getIconPixmap( "reload" ), tr( "Reset name" ),
 						this, SLOT(resetName()));
 	_cm->addAction( embed::getIconPixmap( "edit_rename" ),
@@ -869,6 +912,26 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		paintTextLabel(m_clip->name(), p);
 	}
 	paintLinkMarker(p);
+
+	// Custom (PtH-LMMS): active variant as a badge in the top right corner ("B")
+	if (m_clip->variantCount() > 1)
+	{
+		QFont badgeFont = font();
+		badgeFont.setPixelSize(10);
+		badgeFont.setBold(true);
+		p.setFont(badgeFont);
+		const QString text = MidiClip::variantName(m_clip->activeVariant());
+		const int w = QFontMetrics(badgeFont).horizontalAdvance(text) + 6;
+		// right of the name label (the right edge of a long clip is often outside the view)
+		const int nameWidth = m_clip->name().isEmpty() ? 0 : QFontMetrics(font()).horizontalAdvance(m_clip->name()) + 8;
+		const QRect badge(std::min(BORDER_WIDTH + 2 + nameWidth, std::max(2, width() - w - 3)), 2, w, 13);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(255, 200, 80, 230));
+		p.drawRoundedRect(badge, 3, 3);
+		p.setPen(QColor(30, 30, 30));
+		p.drawText(badge, Qt::AlignCenter, text);
+		p.setBrush(Qt::NoBrush);
+	}
 
 	if( !( fixedClips() && beatClip ) )
 	{

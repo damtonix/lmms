@@ -66,6 +66,14 @@ MidiClip::MidiClip( const MidiClip& other ) :
 	{
 		m_notes.push_back(note->clone());
 	}
+	// Custom: variants
+	m_activeVariant = other.m_activeVariant;
+	for (const auto& variant : other.m_variants)
+	{
+		NoteVector copy;
+		for (const auto& note : variant) { copy.push_back(note->clone()); }
+		m_variants.push_back(std::move(copy));
+	}
 
 	init();
 }
@@ -81,6 +89,11 @@ MidiClip::~MidiClip()
 	}
 
 	m_notes.clear();
+
+	for (auto& variant : m_variants) // Custom
+	{
+		for (const auto& note : variant) { delete note; }
+	}
 }
 
 
@@ -548,6 +561,25 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 			note->saveState(doc, midiClipElement);
 		}
 	}
+
+	// Custom (PtH-LMMS): the other variants. "metadata" makes older versions (and the note loop) skip it;
+	// they simply get the active variant as the clip's notes.
+	if (!onlySelectedNotes && m_variants.size() > 1)
+	{
+		QDomElement variants = doc.createElement("variants");
+		variants.setAttribute("metadata", 1);
+		variants.setAttribute("active", m_activeVariant);
+		variants.setAttribute("count", static_cast<int>(m_variants.size()));
+		for (int i = 0; i < static_cast<int>(m_variants.size()); ++i)
+		{
+			if (i == m_activeVariant) { continue; }
+			QDomElement variant = doc.createElement("variant");
+			variant.setAttribute("index", i);
+			for (const auto& note : m_variants[i]) { note->saveState(doc, variant); }
+			variants.appendChild(variant);
+		}
+		midiClipElement.appendChild(variants);
+	}
 }
 
 
@@ -594,6 +626,34 @@ void MidiClip::loadSettings( const QDomElement & _this )
 		node = node.nextSibling();
         }
 
+	// Custom (PtH-LMMS): variants
+	for (auto& variant : m_variants)
+	{
+		for (const auto& note : variant) { delete note; }
+	}
+	m_variants.clear();
+	m_activeVariant = 0;
+	if (const QDomElement variants = _this.firstChildElement("variants"); !variants.isNull())
+	{
+		const int count = std::clamp(variants.attribute("count").toInt(), 0, 26);
+		if (count > 1)
+		{
+			m_variants.resize(count);
+			m_activeVariant = std::clamp(variants.attribute("active").toInt(), 0, count - 1);
+			for (auto v = variants.firstChildElement("variant"); !v.isNull(); v = v.nextSiblingElement("variant"))
+			{
+				const int index = v.attribute("index", "-1").toInt();
+				if (index < 0 || index >= count || index == m_activeVariant) { continue; }
+				for (auto n = v.firstChildElement(); !n.isNull(); n = n.nextSiblingElement())
+				{
+					auto note = new Note;
+					note->restoreState(n);
+					m_variants[index].push_back(note);
+				}
+			}
+		}
+	}
+
 	m_steps = _this.attribute( "steps" ).toInt();
 	if( m_steps == 0 )
 	{
@@ -619,6 +679,74 @@ void MidiClip::loadSettings( const QDomElement & _this )
 	setLinkId(_this.attribute("link"));
 
 	emit dataChanged();
+}
+
+
+
+
+QString MidiClip::variantName(int index)
+{
+	return index >= 0 && index < 26 ? QString(QChar('A' + index)) : QString::number(index + 1);
+}
+
+
+
+
+void MidiClip::setActiveVariant(int index)
+{
+	const int count = variantCount();
+	if (count <= 1) { return; }
+	index = ((index % count) + count) % count; // rotate
+	if (index == m_activeVariant) { return; }
+
+	// swap under the track lock: the audio thread reads m_notes while playing
+	instrumentTrack()->lock();
+	m_variants[m_activeVariant] = std::move(m_notes);
+	m_notes = std::move(m_variants[index]);
+	m_variants[index].clear();
+	m_activeVariant = index;
+	instrumentTrack()->unlock();
+
+	checkType();
+	emit dataChanged();
+	Engine::getSong()->setModified();
+}
+
+
+
+
+void MidiClip::addVariant(bool copyActive)
+{
+	if (variantCount() >= 26) { return; }
+	if (m_variants.empty()) { m_variants.resize(1); } // slot of A (active, notes in m_notes)
+	NoteVector notes;
+	if (copyActive)
+	{
+		for (const auto& note : m_notes) { notes.push_back(note->clone()); }
+	}
+	m_variants.push_back(std::move(notes));
+	setActiveVariant(static_cast<int>(m_variants.size()) - 1);
+}
+
+
+
+
+void MidiClip::removeActiveVariant()
+{
+	if (variantCount() <= 1) { return; }
+	instrumentTrack()->lock();
+	for (const auto& note : m_notes) { delete note; }
+	m_notes.clear();
+	m_variants.erase(m_variants.begin() + m_activeVariant);
+	m_activeVariant = std::min(m_activeVariant, static_cast<int>(m_variants.size()) - 1);
+	m_notes = std::move(m_variants[m_activeVariant]);
+	m_variants[m_activeVariant].clear();
+	if (m_variants.size() == 1) { m_variants.clear(); m_activeVariant = 0; }
+	instrumentTrack()->unlock();
+
+	checkType();
+	emit dataChanged();
+	Engine::getSong()->setModified();
 }
 
 

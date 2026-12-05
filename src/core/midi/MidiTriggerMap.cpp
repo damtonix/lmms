@@ -435,6 +435,8 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 					return it == m_entries.end() ? std::nullopt : std::optional<Entry>{*it};
 				}(); e && (e->device.isEmpty() || e->device == device))
 			{
+				// Ctrl held: the GUI selects the target for switching clip variants instead
+				if (m_selectHandler && e->target && m_selectHandler(e->target)) { return; }
 				toggle(id);
 			}
 		}, Qt::QueuedConnection);

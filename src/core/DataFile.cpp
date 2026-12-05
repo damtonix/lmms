@@ -619,7 +619,10 @@ void DataFile::cleanMetaNodes( QDomElement _de )
 	{
 		if( node.isElement() )
 		{
-			if( node.toElement().attribute( "metadata" ).toInt() )
+			// Custom (PtH-LMMS): our own "metadata" elements (so older versions skip them) are project data,
+			// not journal data: keep them (drafts of a track, variants of a MIDI clip)
+			const QString tag = node.nodeName();
+			if (node.toElement().attribute("metadata").toInt() && tag != "pthdrafts" && tag != "variants")
 			{
 				QDomNode ns = node.nextSibling();
 				_de.removeChild( node );

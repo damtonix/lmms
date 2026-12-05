@@ -33,6 +33,7 @@
 #include <QWheelEvent>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
 #include <QPlainTextEdit>
@@ -50,6 +51,12 @@
 #include "Engine.h"
 #include "MidiClient.h"
 #include "MidiTriggerMap.h"
+#include "Track.h"
+#include "TextFloat.h"
+#include "Song.h"
+#include "PatternStore.h"
+#include "MidiClip.h"
+#include "InstrumentTrack.h"
 #include "embed.h"
 
 namespace lmms::gui
@@ -578,6 +585,125 @@ bool keyIsAssigned(int key)
 	return std::ranges::any_of(entries, [key](const auto& e) { return e.key == key; });
 }
 
+//! Ctrl + trigger selects tracks, Ctrl + Left/Right then rotates the variants (A, B, C ...) of their clips
+//! at the play position. The selection lives as long as Ctrl is held.
+class VariantSwitcher
+{
+public:
+	static bool ctrlHeld()
+	{
+		return QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier;
+	}
+
+	static bool hasSelection()
+	{
+		std::erase_if(s_tracks, [](const QPointer<Track>& t) { return t.isNull(); });
+		return !s_tracks.empty();
+	}
+
+	static void clear() { s_tracks.clear(); }
+
+	//! Adds the track(s) behind a trigger target to the selection
+	static void select(BoolModel* target)
+	{
+		const auto where = MidiTriggerMap::locate(target);
+		if (!where) { return; }
+		const auto [kind, index] = *where;
+		std::vector<Track*> tracks;
+		switch (kind)
+		{
+			case MidiTriggerMap::TargetKind::SongTrackMute:
+				addWithChildren(Engine::getSong()->tracks()[index], tracks);
+				break;
+			case MidiTriggerMap::TargetKind::PatternTrackMute:
+				tracks.push_back(Engine::patternStore()->tracks()[index]);
+				break;
+			case MidiTriggerMap::TargetKind::MixerChannelMute:
+				// the instrument tracks that play into this mixer channel
+				for (Track* t : Engine::getSong()->tracks())
+				{
+					if (auto it = dynamic_cast<InstrumentTrack*>(t); it && it->mixerChannelModel()->value() == index)
+					{
+						tracks.push_back(t);
+					}
+				}
+				break;
+		}
+		for (Track* t : tracks)
+		{
+			if (std::ranges::none_of(s_tracks, [t](const QPointer<Track>& p) { return p == t; })) { s_tracks.emplace_back(t); }
+		}
+
+		QStringList names;
+		for (const auto& t : s_tracks) { if (t) { names << t->name(); } }
+		showMessage(QObject::tr("Varianten umschalten"),
+			names.isEmpty() ? QObject::tr("Keine Instrument-Spur zu diesem Trigger.")
+				: QObject::tr("%1\nStrg halten, \xe2\x86\x90 / \xe2\x86\x92 wechselt A, B, C \xe2\x80\xa6").arg(names.join(", ")),
+			embed::getIconPixmap("pattern_track"), 2500);
+	}
+
+	static void rotate(int direction)
+	{
+		QStringList result;
+		bool any = false;
+		for (const auto& track : s_tracks)
+		{
+			if (!track) { continue; }
+			for (MidiClip* clip : clipsAtPlayPosition(track))
+			{
+				if (clip->variantCount() <= 1) { continue; }
+				clip->setActiveVariant(clip->activeVariant() + direction);
+				result << QString("%1: %2 (%3)").arg(track->name(), MidiClip::variantName(clip->activeVariant()))
+					.arg(clip->variantCount());
+				any = true;
+			}
+		}
+		showMessage(QObject::tr("Variante"),
+			any ? result.join("\n") : QObject::tr("An der Abspielposition liegt bei den gew\xc3\xa4hlten Spuren kein Block "
+				"mit Varianten (Rechtsklick auf einen Block \xe2\x86\x92 Varianten)."),
+			embed::getIconPixmap("pattern_track"), any ? 1500 : 3000);
+	}
+
+private:
+	//! one message at a time (switching fast must not stack them)
+	static void showMessage(const QString& title, const QString& text, const QPixmap& icon, int timeout)
+	{
+		static QPointer<TextFloat> s_float;
+		if (s_float) { s_float->deleteLater(); }
+		s_float = TextFloat::displayMessage(title, text, icon, timeout);
+	}
+
+	static void addWithChildren(Track* track, std::vector<Track*>& out)
+	{
+		out.push_back(track);
+		for (Track* child : track->childTracks()) { addWithChildren(child, out); }
+	}
+
+	static std::vector<MidiClip*> clipsAtPlayPosition(Track* track)
+	{
+		std::vector<MidiClip*> clips;
+		if (track->trackContainer() == Engine::patternStore())
+		{
+			if (auto clip = dynamic_cast<MidiClip*>(track->getClip(Engine::patternStore()->currentPattern())))
+			{
+				clips.push_back(clip);
+			}
+			return clips;
+		}
+		const TimePos pos = Engine::getSong()->getPlayPos(Song::PlayMode::Song);
+		for (Clip* c : track->getClips())
+		{
+			auto clip = dynamic_cast<MidiClip*>(c);
+			if (clip && clip->startPosition() <= pos && pos < clip->endPosition()) { clips.push_back(clip); }
+		}
+		return clips;
+	}
+
+	static inline std::vector<QPointer<Track>> s_tracks;
+};
+
+
+
 class TriggerKeyFilter : public QObject
 {
 public:
@@ -586,17 +712,49 @@ public:
 	bool eventFilter(QObject* watched, QEvent* event) override
 	{
 		const auto type = event->type();
+		if (type == QEvent::KeyRelease)
+		{
+			// letting go of Ctrl ends the variant selection
+			if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Control) { VariantSwitcher::clear(); }
+			return false;
+		}
+		if (type == QEvent::ApplicationDeactivate) { VariantSwitcher::clear(); return false; }
 		if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride) { return false; }
 		if (!watched->isWidgetType()) { return false; }
 
 		auto keyEvent = static_cast<QKeyEvent*>(event);
-		const int key = plainTriggerKey(keyEvent);
-		if (key == 0) { return false; }
+		const auto mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
 
 		// never while typing, in a menu or in a modal dialog
 		if (isTextInput(QApplication::focusWidget()) || isTextInput(static_cast<QWidget*>(watched))) { return false; }
 		if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) { return false; }
-		if (!keyIsAssigned(key)) { return false; }
+
+		// Ctrl + Left/Right: rotate the variants of the selected tracks
+		if (mods == Qt::ControlModifier && (keyEvent->key() == Qt::Key_Left || keyEvent->key() == Qt::Key_Right)
+			&& VariantSwitcher::hasSelection())
+		{
+			if (type == QEvent::ShortcutOverride) { event->accept(); return true; }
+			VariantSwitcher::rotate(keyEvent->key() == Qt::Key_Left ? -1 : 1);
+			return true;
+		}
+
+		// Ctrl + assigned key: select its tracks (no mute toggle). Shortcuts (Ctrl+S ...) keep priority:
+		// the override is not taken, so only keys without a shortcut arrive here as a key press.
+		if (mods == Qt::ControlModifier && MidiTriggerMap::isSupportedKey(keyEvent->key()))
+		{
+			if (type == QEvent::ShortcutOverride || !keyIsAssigned(keyEvent->key())) { return false; }
+			if (!keyEvent->isAutoRepeat())
+			{
+				for (const auto& e : MidiTriggerMap::instance()->entries())
+				{
+					if (e.key == keyEvent->key() && e.target) { VariantSwitcher::select(e.target); }
+				}
+			}
+			return true;
+		}
+
+		const int key = plainTriggerKey(keyEvent);
+		if (key == 0 || !keyIsAssigned(key)) { return false; }
 
 		if (type == QEvent::ShortcutOverride)
 		{
@@ -620,6 +778,12 @@ void MidiTriggerDialog::installKeyHandler()
 	if (s_filter) { return; }
 	s_filter = new TriggerKeyFilter(qApp);
 	qApp->installEventFilter(s_filter);
+	// a MIDI trigger fired while Ctrl is held selects its tracks for switching clip variants (no toggle)
+	MidiTriggerMap::instance()->setSelectHandler([](BoolModel* target) {
+		if (!VariantSwitcher::ctrlHeld()) { return false; }
+		VariantSwitcher::select(target);
+		return true;
+	});
 }
 
 
