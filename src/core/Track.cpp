@@ -613,39 +613,59 @@ void Track::toggleSolo()
 
 	const bool solo = m_soloModel.value();
 
-	// Custom: tracks that stay audible when this track is soloed.
-	// Soloing a group keeps its members, soloing a member keeps its group (which has no audio itself).
-	auto keepAudible = [this](const Track* track) {
+	// Custom: tracks that stay audible when this track is soloed: the track itself, everything below it
+	// (group members at any depth, automation tracks of an instrument) and every track above it (the groups
+	// it plays through, the instrument of a soloed automation track).
+	const auto resolve = [this](const Track* track) -> const Track* {
 		// the frozen audio behaves like the track it belongs to
 		if (track->isFreezeProxy())
 		{
-			if (const auto owner = findTrackByUid(track->freezeProxyOf())) { track = owner; }
+			if (const auto owner = findTrackByUid(track->freezeProxyOf())) { return owner; }
 		}
-		if (track == this) { return true; }
-		if (type() == Type::Group && track->groupId() == static_cast<const GroupTrack*>(this)->uid()) { return true; }
-		if (track->type() == Type::Group && !m_groupId.isEmpty()
-			&& static_cast<const GroupTrack*>(track)->uid() == m_groupId) { return true; }
+		return track;
+	};
+	const auto isAncestor = [](const Track* ancestor, const Track* track) {
+		int guard = 0;
+		for (auto p = track->parentTrack(); p != nullptr && guard < 32; p = p->parentTrack(), ++guard)
+		{
+			if (p == ancestor) { return true; }
+		}
 		return false;
+	};
+	const auto keepAudible = [this, &resolve, &isAncestor](const Track* track) {
+		track = resolve(track);
+		return track == this || isAncestor(this, track) || isAncestor(track, this);
 	};
 
 	// Should we use the new behavior of solo or the older/legacy one?
 	const bool soloLegacyBehavior = ConfigManager::inst()->value("app", "sololegacybehavior", "0").toInt();
 
+	// Custom: automation tracks that belong to a track (instrument, group) are handled like it: muted when it is
+	// muted by the solo. Free automation tracks keep their state (unless legacy mode), as upstream does.
+	const auto managed = [soloLegacyBehavior](const Track* track) {
+		return soloLegacyBehavior || track->type() != Type::Automation || track->parentTrack() != nullptr;
+	};
+
+	// save the mute states in case no track was solo before (all first: the loop below looks at the parents)
+	if (solo && !soloBefore)
+	{
+		for (const auto& track : tl) { track->m_mutedBeforeSolo = track->isMutedSelf(); }
+	}
+
 	for (const auto& track : tl)
 	{
 		if (solo)
 		{
-			// save mute-state in case no track was solo before
-			if (!soloBefore)
-			{
-				track->m_mutedBeforeSolo = track->isMutedSelf();
-			}
-			// Don't mute AutomationTracks (keep their original state) unless we are on the sololegacybehavior mode
 			if (keepAudible(track))
 			{
-				track->setMuted(false);
+				if (track->type() != Type::Automation || soloLegacyBehavior || track == this) { track->setMuted(false); }
+				else if (const auto parent = track->parentTrack(); parent && parent->m_mutedBeforeSolo && !soloBefore)
+				{
+					// muted only because its (now audible) parent was muted: back to its own state
+					track->setMuted(track->m_mutedBeforeParent);
+				}
 			}
-			else if (soloLegacyBehavior || track->type() != Type::Automation)
+			else if (managed(track))
 			{
 				track->setMuted(true);
 			}
@@ -654,14 +674,9 @@ void Track::toggleSolo()
 				track->m_soloModel.setValue(false);
 			}
 		}
-		else if (!soloBefore)
+		else if (!soloBefore && managed(track))
 		{
-			// Unless we are on the sololegacybehavior mode, only restores the
-			// mute state if the track isn't an Automation Track
-			if (soloLegacyBehavior || track->type() != Type::Automation)
-			{
-				track->setMuted(track->m_mutedBeforeSolo);
-			}
+			track->setMuted(track->m_mutedBeforeSolo);
 		}
 	}
 }

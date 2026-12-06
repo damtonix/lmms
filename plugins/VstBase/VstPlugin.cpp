@@ -24,6 +24,9 @@
 
 #include "VstPlugin.h"
 
+#include <QMdiSubWindow>
+#include <QTimer>
+
 #include "communication.h"
 
 #include <QtEndian>
@@ -847,6 +850,7 @@ void VstPlugin::createUI( QWidget * parent )
 
 	container->setFixedSize( m_pluginGeometry );
 	container->setWindowTitle( name() );
+	container->installEventFilter( this ); // Custom: reopen the editor when it is shown again
 
 	m_pluginWidget = container;
 }
@@ -858,9 +862,35 @@ bool VstPlugin::eventFilter(QObject *obj, QEvent *event)
 		if (event->type() == QEvent::Show) {
 			RemotePlugin::showUI();
 		}
-		qDebug() << obj << event;
+	}
+	// Custom: the embedded editor is shown again (window reopened): many plugins (OpenGL/JUCE editors)
+	// stay blank after their window was hidden, so close and reopen the editor like other hosts do.
+	// The plugin keeps its state, only its GUI is rebuilt.
+	if (obj == m_pluginWidget && event->type() == QEvent::Show)
+	{
+		if (m_editorShownOnce) { QTimer::singleShot(0, this, &VstPlugin::reopenEditor); }
+		m_editorShownOnce = true;
 	}
 	return false;
+}
+
+
+
+
+void VstPlugin::reopenEditor()
+{
+	if (m_embedMethod == "headless" || !hasEditor()) { return; }
+	lock();
+	sendMessage(message(IdVstReopenEditor));
+	waitForMessage(IdVstReopenEditor, true);
+	unlock();
+
+	// the editor may come back with another size
+	if (m_pluginWidget && m_pluginGeometry.isValid() && m_pluginWidget->size() != m_pluginGeometry)
+	{
+		m_pluginWidget->setFixedSize(m_pluginGeometry);
+		if (auto sub = qobject_cast<QMdiSubWindow*>(editor())) { sub->adjustSize(); }
+	}
 }
 
 QString VstPlugin::embedMethod() const

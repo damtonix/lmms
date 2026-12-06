@@ -216,6 +216,19 @@ VstEffectControlDialog::VstEffectControlDialog( VstEffectControls * _ctl ) :
 		tb->addWidget( m_savePresetButton );
 		tb->addWidget( m_managePluginButton );
 		tb->addWidget( btn );
+		{
+			// Custom: rebuild the plugin's GUI (blank window after reopening), settings stay
+			auto reloadGuiButton = new QPushButton(this);
+			reloadGuiButton->setIcon(embed::getIconPixmap("reload"));
+			reloadGuiButton->setToolTip(tr("GUI neu laden (Plugin-Oberfl\xc3\xa4che neu aufbauen, Einstellungen bleiben)"));
+			reloadGuiButton->setFixedSize(24, 24);
+			connect(reloadGuiButton, &QPushButton::clicked, this, [this] {
+				if (!m_plugin) { return; }
+				m_plugin->reopenEditor();
+				if (m_togglePluginButton->isCheckable()) { togglePluginUI(true); } else { m_plugin->showUI(); }
+			});
+			tb->addWidget(reloadGuiButton);
+		}
 		tb->addWidget(space1);
 
 		tbLabel = new QLabel( tr( "Effect by: " ), this );

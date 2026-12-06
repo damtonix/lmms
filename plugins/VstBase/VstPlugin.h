@@ -150,6 +150,9 @@ public slots:
 
 	void handleClientEmbed();
 
+	//! Custom: closes and reopens the plugin's editor (GUI) without touching its settings
+	void reopenEditor();
+
 private:
 	void loadChunk( const QByteArray & _chunk );
 	QByteArray saveChunk();
@@ -158,6 +161,7 @@ private:
 
 	QString m_plugin;
 	QPointer<QWidget> m_pluginWidget;
+	bool m_editorShownOnce = false; //!< Custom: the embedded editor was visible before (reopen when shown again)
 	int m_pluginWindowID;
 	QSize m_pluginGeometry;
 	const QString m_embedMethod;

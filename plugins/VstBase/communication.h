@@ -73,6 +73,7 @@ enum VstRemoteMessageIDs
 	IdVstLoadAllParameterLabels,
 	IdVstUpdateParameterDisplay,
 	IdVstUpdateParameterLabel,
+	IdVstReopenEditor, //!< Custom: close and reopen the plugin editor (GUI) in its window; answered with the same id
 
 	// remoteVstPlugin -> vstPlugin
 	IdVstFailedLoadingPlugin,

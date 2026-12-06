@@ -196,6 +196,8 @@ public:
 	void showEditor();
 	void hideEditor();
 	void destroyEditor();
+	void reopenEditor(); //!< Custom
+	bool m_editorShownOnce = false; //!< Custom
 
 	virtual void process( const SampleFrame* _in, SampleFrame* _out );
 
@@ -726,6 +728,11 @@ bool RemoteVstPlugin::processMessage( const message & _m )
 			updateParameterLabel(_m.getInt());
 			break;
 
+		case IdVstReopenEditor: // Custom
+			reopenEditor();
+			sendMessage( IdVstReopenEditor );
+			break;
+
 		case IdVstIdleUpdate:
 		{
 			sendAutomatedParameters(); // Custom
@@ -942,6 +949,10 @@ void RemoteVstPlugin::showEditor() {
 	if( !EMBED && !HEADLESS && m_window )
 	{
 #ifndef NATIVE_LINUX_VST
+		// Custom: shown again after it was hidden: reopen the editor first (like other hosts do), some
+		// plugins (OpenGL/JUCE) stay blank otherwise
+		if (m_editorShownOnce && !IsWindowVisible(m_window)) { reopenEditor(); }
+		m_editorShownOnce = true;
 		ShowWindow( m_window, SW_SHOWNORMAL );
 #else
 		if (!m_x11WindowVisible)
@@ -971,6 +982,56 @@ void RemoteVstPlugin::hideEditor() {
 		}
 #endif
 	}
+}
+
+
+
+
+void RemoteVstPlugin::reopenEditor()
+{
+	// Custom: closes and reopens the plugin's editor inside the same window (the window stays, so an embedded
+	// editor stays embedded); the plugin's state is untouched
+	if( HEADLESS || !m_window || !( m_plugin->flags & effFlagsHasEditor ) )
+	{
+		return;
+	}
+	pluginDispatch( effEditClose );
+#ifndef NATIVE_LINUX_VST
+	pluginDispatch( effEditOpen, 0, 0, m_window );
+#else
+	pluginDispatch( effEditOpen, 0, (intptr_t) m_display, (void*) m_window );
+#endif
+
+	ERect* er = nullptr;
+	pluginDispatch( effEditGetRect, 0, 0, &er );
+	if( er && er->right > er->left && er->bottom > er->top )
+	{
+		const int width = er->right - er->left;
+		const int height = er->bottom - er->top;
+		if( width != m_windowWidth || height != m_windowHeight )
+		{
+			m_windowWidth = width;
+			m_windowHeight = height;
+#ifndef NATIVE_LINUX_VST
+			const DWORD style = GetWindowLong( m_window, GWL_STYLE );
+			RECT windowSize = { 0, 0, m_windowWidth, m_windowHeight };
+			if( !( style & WS_CHILD ) ) { AdjustWindowRect( &windowSize, style, false ); }
+			SetWindowPos( m_window, 0, 0, 0, windowSize.right - windowSize.left,
+				windowSize.bottom - windowSize.top, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER );
+#else
+			XResizeWindow( m_display, m_window, static_cast<unsigned int>(m_windowWidth),
+				static_cast<unsigned int>(m_windowHeight) );
+#endif
+		}
+	}
+	sendMessage( message( IdVstPluginEditorGeometry ).addInt( m_windowWidth ).addInt( m_windowHeight ) );
+	pluginDispatch( effEditTop );
+#ifndef NATIVE_LINUX_VST
+	InvalidateRect( m_window, nullptr, TRUE );
+	UpdateWindow( m_window );
+#else
+	XFlush( m_display );
+#endif
 }
 
 

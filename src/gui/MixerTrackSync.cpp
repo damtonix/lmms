@@ -429,6 +429,8 @@ void MixerTrackSync::linkMutes()
 
 void MixerTrackSync::trackMuteChanged()
 {
+	// a solo change is being settled: its mute changes are matched up afterwards (soloSettled)
+	if (m_soloPending) { return; }
 	auto model = qobject_cast<BoolModel*>(sender());
 	if (model == nullptr) { return; }
 	for (const auto& tracks : {Engine::getSong()->tracks(), Engine::patternStore()->tracks()})
@@ -456,6 +458,7 @@ void MixerTrackSync::trackMuteChanged()
 void MixerTrackSync::trackSoloChanged()
 {
 	if (QThread::currentThread() != qApp->thread()) { return; }
+	scheduleSoloSettle();
 	auto model = qobject_cast<BoolModel*>(sender());
 	if (model == nullptr) { return; }
 	for (const auto& tracks : {Engine::getSong()->tracks(), Engine::patternStore()->tracks()})
@@ -483,6 +486,7 @@ void MixerTrackSync::trackSoloChanged()
 void MixerTrackSync::channelSoloChanged()
 {
 	if (QThread::currentThread() != qApp->thread()) { return; }
+	scheduleSoloSettle();
 	auto model = qobject_cast<BoolModel*>(sender());
 	if (model == nullptr) { return; }
 	Mixer* mx = Engine::mixer();
@@ -504,6 +508,8 @@ void MixerTrackSync::channelSoloChanged()
 
 void MixerTrackSync::channelMuteChanged()
 {
+	// a solo change is being settled: its mute changes are matched up afterwards (soloSettled)
+	if (m_soloPending) { return; }
 	auto model = qobject_cast<BoolModel*>(sender());
 	if (model == nullptr) { return; }
 	Mixer* mx = Engine::mixer();
@@ -520,4 +526,34 @@ void MixerTrackSync::channelMuteChanged()
 	}
 }
 
+void MixerTrackSync::scheduleSoloSettle()
+{
+	// Track solo and mixer solo both rearrange mutes (each with its own rules); their changes would reach the
+	// partner later (queued) and overwrite each other in an order that depends on timing. So the mute links
+	// pause until both solo logics are through, then every channel takes the mute of its track (the track
+	// logic knows groups, nested groups and automation tracks).
+	if (m_soloPending) { return; }
+	m_soloPending = true;
+	QMetaObject::invokeMethod(this, &MixerTrackSync::soloSettled, Qt::QueuedConnection);
+}
+
+
+
+
+void MixerTrackSync::soloSettled()
+{
+	m_soloPending = false;
+	Mixer* mx = Engine::mixer();
+	for (int i = 1; i < mx->numChannels(); ++i)
+	{
+		MixerChannel* ch = mx->mixerChannel(i);
+		Track* track = trackByUid(ch->m_ownerUid);
+		if (track == nullptr || !ownsChannel(track)) { continue; }
+		const bool muted = track->getMutedModel()->value();
+		if (ch->m_muteModel.value() != muted) { ch->m_muteModel.setValue(muted); }
+	}
+}
+
+
 } // namespace lmms::gui
+

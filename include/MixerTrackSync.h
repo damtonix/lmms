@@ -69,10 +69,13 @@ private:
 	void channelMuteChanged();
 	void trackSoloChanged();
 	void channelSoloChanged();
+	void scheduleSoloSettle();
+	void soloSettled();
 
 	MixerView* m_view;
 	QTimer m_timer;
 	bool m_running = false;
+	bool m_soloPending = false; //!< a solo change is being settled (mute links paused)
 	std::set<const void*> m_linkedMutes; //!< mute models already linked (initial state merged once)
 };
 

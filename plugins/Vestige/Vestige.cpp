@@ -656,11 +656,22 @@ VestigeInstrumentView::VestigeInstrumentView( Instrument * _instrument,
 	m_selPresetButton->setMenu(menu);
 
 	m_toggleGUIButton = new QPushButton( tr( "Show/hide GUI" ), this );
-	m_toggleGUIButton->setGeometry( 20, 130, 200, 24 );
+	m_toggleGUIButton->setGeometry( 20, 130, 170, 24 );
 	m_toggleGUIButton->setIcon( embed::getIconPixmap( "zoom" ) );
 	m_toggleGUIButton->setFont(adjustedToPixelSize(m_toggleGUIButton->font(), LARGE_FONT_SIZE));
 	connect( m_toggleGUIButton, SIGNAL( clicked() ), this,
 							SLOT( toggleGUI() ) );
+
+	// Custom: rebuild the plugin's GUI (blank window after reopening), settings stay
+	auto reloadGuiButton = new QPushButton(this);
+	reloadGuiButton->setGeometry(194, 130, 26, 24);
+	reloadGuiButton->setIcon(embed::getIconPixmap("reload"));
+	reloadGuiButton->setToolTip(tr("GUI neu laden (Plugin-Oberfl\xc3\xa4che neu aufbauen, Einstellungen bleiben)"));
+	connect(reloadGuiButton, &QPushButton::clicked, this, [this] {
+		if (m_vi == nullptr || m_vi->m_plugin == nullptr) { return; }
+		m_vi->m_plugin->reopenEditor();
+		m_vi->m_plugin->showUI();
+	});
 
 	auto note_off_all_btn = new QPushButton(tr("Turn off all "
 											   "notes"),
