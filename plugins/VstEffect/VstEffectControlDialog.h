@@ -25,6 +25,8 @@
 #ifndef _VST_EFFECT_CONTROL_DIALOG_H
 #define _VST_EFFECT_CONTROL_DIALOG_H
 
+#include <QPointer>
+
 #include "EffectControlDialog.h"
 
 #include <QSharedPointer>
@@ -56,7 +58,10 @@ protected:
 	void showEvent( QShowEvent* _se ) override;
 
 private:
-	QWidget * m_pluginWidget;
+	//! Custom: the plugin's one embedded editor; several dialogs can exist for the same effect (mixer rack
+	//! and the FX tab of the track), the dialog being shown takes it over (claimPluginWidget)
+	QPointer<QWidget> m_pluginWidget;
+	void claimPluginWidget();
 
 	QPushButton * m_togglePluginButton;
 	PixmapButton * m_openPresetButton;

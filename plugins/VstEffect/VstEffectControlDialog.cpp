@@ -203,7 +203,8 @@ VstEffectControlDialog::VstEffectControlDialog( VstEffectControls * _ctl ) :
 		l->setColumnStretch( 1, 1 );
 
 		auto tb = new QToolBar(this);
-		if (m_pluginWidget) {
+		// Custom: only take the editor if no other dialog of this effect holds it (else when shown)
+		if (m_pluginWidget && (m_pluginWidget->parentWidget() == nullptr || m_pluginWidget->parentWidget() == this)) {
 			l->addWidget(m_pluginWidget, 3, 0, 1, 1, Qt::AlignCenter);
 		}
 
@@ -255,6 +256,7 @@ void VstEffectControlDialog::paintEvent( QPaintEvent * )
 void VstEffectControlDialog::showEvent(QShowEvent *_se)
 {
 	EffectControlDialog::showEvent( _se );
+	claimPluginWidget(); // Custom
 	// Workaround for a (unexplained) bug where on project-load the effect
 	// control window has size 0 and would only restore to the proper size upon
 	// moving the window or interacting with it.
@@ -268,10 +270,31 @@ void VstEffectControlDialog::showEvent(QShowEvent *_se)
 
 VstEffectControlDialog::~VstEffectControlDialog()
 {
-	if (m_pluginWidget && layout()) {
+	// Custom: only give the editor back if this dialog holds it (another dialog of the same effect may have it)
+	if (m_pluginWidget && layout() && m_pluginWidget->parentWidget() == this) {
 		layout()->removeWidget(m_pluginWidget);
+		m_pluginWidget->hide();
 		m_pluginWidget->setParent(nullptr);
 	}
+}
+
+
+
+
+void VstEffectControlDialog::claimPluginWidget()
+{
+	// Custom: the effect may have more than one dialog (mixer rack and the track's FX tab show the same chain),
+	// but the plugin has one embedded editor: the dialog being shown takes it
+	if (!m_plugin) { return; }
+	if (!m_pluginWidget) { m_pluginWidget = m_plugin->pluginWidget(); }
+	if (!m_pluginWidget || m_pluginWidget->parentWidget() == this) { return; }
+	auto grid = qobject_cast<QGridLayout*>(layout());
+	if (grid == nullptr) { return; }
+	if (auto other = m_pluginWidget->parentWidget(); other && other->layout()) { other->layout()->removeWidget(m_pluginWidget); }
+	grid->addWidget(m_pluginWidget, 3, 0, 1, 1, Qt::AlignCenter);
+	const bool visible = !m_togglePluginButton || !m_togglePluginButton->isCheckable() || m_togglePluginButton->isChecked();
+	m_pluginWidget->setVisible(visible);
+	if (visible) { m_plugin->showUI(); }
 }
 
 
