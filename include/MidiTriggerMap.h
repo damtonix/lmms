@@ -27,6 +27,7 @@
 #include <QString>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <atomic>
 #include <memory>
@@ -48,9 +49,9 @@ class MidiPort;
 
 
 /**
- * Maps (MIDI channel, CC number) to a mute button. The CC value sets the state: 0 mutes, any value > 0
- * unmutes (fires only when that state changes, so a knob moving between 1 and 127 does nothing).
- * Key triggers (keyboard) toggle.
+ * Maps (MIDI channel, CC number) to a mute button. Every change of the CC between 0 and > 0 is one
+ * press and toggles the target (toggle pads send 127 / 0 on alternate presses); the quick 0 a
+ * momentary pad sends on release is ignored. Key triggers (keyboard) toggle as well.
  *
  * Unlike a controller connection the target is not controlled permanently: a trigger does exactly
  * what a mouse click does, so the button stays usable by hand, by solo and by automation.
@@ -140,7 +141,6 @@ private:
 
 	void subscribeAllPorts();
 	void toggle(int id);
-	void setMuted(int id, bool muted); //!< CC triggers: 0 = mute, > 0 = unmute
 	void removeTarget(QObject* target);
 	void watch(BoolModel* target);
 
@@ -149,6 +149,8 @@ private:
 	int m_nextId = 1;
 	bool m_restoring = false;
 	std::array<unsigned char, 16 * 128> m_lastValues{};
+	std::array<std::int64_t, 16 * 128> m_pressTimes{}; //!< Custom: ms of the last 0 -> >0 change
+	std::array<bool, 16 * 128> m_momentary{}; //!< Custom: CC seen as momentary pad (sends 0 on release)
 	std::atomic<bool> m_learning{false};
 	bool m_keysEnabled = true;
 	std::unique_ptr<MidiPort> m_port;

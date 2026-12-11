@@ -135,8 +135,8 @@ MidiTriggerDialog::MidiTriggerDialog(QWidget* parent, BoolModel* target) :
 	auto layout = new QVBoxLayout(this);
 	auto title = new QLabel(QString("<b>%1</b>").arg(MidiTriggerMap::targetName(target).toHtmlEscaped()), this);
 	layout->addWidget(title);
-	auto info = new QLabel(tr("Der CC-Wert bestimmt den Zustand: 0 = stumm, mehr als 0 = an. Geschaltet wird nur, "
-		"wenn sich der Zustand \xc3\xa4ndert. Zus\xc3\xa4tzlich oder stattdessen geht eine Taste der "
+	auto info = new QLabel(tr("Jeder Pad-Druck schaltet um \xe2\x80\x93 egal ob das Pad auf Toggle oder Momentary steht "
+		"(das Loslassen eines Momentary-Pads z\xc3\xa4hlt nicht). Zus\xc3\xa4tzlich oder stattdessen geht eine Taste der "
 		"Computertastatur (0\xe2\x80\x93" "9, A\xe2\x80\x93Z), die bei jedem Druck umschaltet."), this);
 	info->setWordWrap(true);
 	layout->addWidget(info);

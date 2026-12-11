@@ -344,7 +344,7 @@ void MidiOverviewDialog::rebuild()
 	{
 		auto item = new QTreeWidgetItem(trigGroup);
 		item->setText(ColName, MidiTriggerMap::targetName(e.target));
-		item->setText(ColKind, e.controller >= 0 ? tr("Trigger (0 = stumm, >0 = an)") : tr("Taste (Toggle)"));
+		item->setText(ColKind, e.controller >= 0 ? tr("Trigger (Toggle)") : tr("Taste (Toggle)"));
 		item->setText(ColDevice, e.device.isEmpty() ? tr("alle") : e.device);
 		item->setText(ColChannel, channelText(e.channel));
 		QStringList detail;
