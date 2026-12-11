@@ -23,12 +23,19 @@
 #include "MidiTriggerMap.h"
 
 #include <QDomDocument>
+#include <QDateTime>
+#include <QDir>
 #include <QDomElement>
+#include <QFile>
+#include <QThread>
+#include <QCoreApplication>
+#include <QTimer>
 
 #include <algorithm>
 #include <chrono>
 
 #include "AudioEngine.h"
+#include "ConfigManager.h"
 #include "Engine.h"
 #include "MidiClient.h"
 #include "MidiEvent.h"
@@ -53,6 +60,59 @@ std::int64_t nowMs()
 {
 	using namespace std::chrono;
 	return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// Custom: own diagnosis log logs/midi-trigger.log (previous run: midi-trigger-prev.log). Every MIDI
+// event the trigger map receives, every decision and every change of a mute button with a trigger,
+// so MIDI input and what the button actually did can be compared line by line.
+std::mutex s_trigLogMutex;
+QFile* s_trigLog = nullptr;
+bool s_trigLogFailed = false;
+
+void trigLog(const QString& text)
+{
+	const QString thread = QThread::currentThread() == QCoreApplication::instance()->thread() ? "GUI " : "MIDI";
+	const QString line = QDateTime::currentDateTime().toString("HH:mm:ss.zzz") + " [" + thread + "] " + text + "\n";
+	const auto lock = std::lock_guard{s_trigLogMutex};
+	if (s_trigLog == nullptr && !s_trigLogFailed)
+	{
+		const QString dir = QDir(ConfigManager::inst()->workingDir()).filePath("logs");
+		QDir().mkpath(dir);
+		const QString path = QDir(dir).filePath("midi-trigger.log");
+		const QString prev = QDir(dir).filePath("midi-trigger-prev.log");
+		QFile::remove(prev);
+		QFile::rename(path, prev);
+		s_trigLog = new QFile(path); // never deleted (MIDI thread may log while shutting down)
+		if (!s_trigLog->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
+		{
+			delete s_trigLog;
+			s_trigLog = nullptr;
+			s_trigLogFailed = true;
+			return;
+		}
+		s_trigLog->write(QString("PtH-LMMS MIDI-Trigger-Log, gestartet %1\n")
+			.arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss")).toUtf8());
+	}
+	if (s_trigLog == nullptr) { return; }
+	s_trigLog->write(line.toUtf8());
+	s_trigLog->flush();
+}
+
+QString eventText(const MidiEvent& e)
+{
+	const int ch = e.channel() + 1;
+	switch (e.type())
+	{
+	case MidiNoteOn: return QString("NoteOn  ch=%1 note=%2 vel=%3").arg(ch).arg(e.key()).arg(e.velocity());
+	case MidiNoteOff: return QString("NoteOff ch=%1 note=%2 vel=%3").arg(ch).arg(e.key()).arg(e.velocity());
+	case MidiControlChange:
+		return QString("CC      ch=%1 cc=%2 wert=%3").arg(ch).arg(e.controllerNumber()).arg(e.controllerValue());
+	case MidiProgramChange: return QString("Program ch=%1 nr=%2").arg(ch).arg(e.param(0));
+	case MidiPitchBend: return QString("Pitch   ch=%1 wert=%2").arg(ch).arg(e.param(0));
+	case MidiKeyPressure: return QString("PolyAT  ch=%1 note=%2 wert=%3").arg(ch).arg(e.key()).arg(e.param(1));
+	case MidiChannelPressure: return QString("ChanAT  ch=%1 wert=%2").arg(ch).arg(e.param(0));
+	default: return QString("Typ 0x%1 ch=%2").arg(static_cast<int>(e.type()), 2, 16, QChar('0')).arg(ch);
+	}
 }
 
 const char* kindName(MidiTriggerMap::TargetKind kind)
@@ -110,6 +170,12 @@ MidiTriggerMap::MidiTriggerMap() :
 		Qt::QueuedConnection);
 	subscribeAllPorts();
 	qInfo("MIDI-Trigger: Eingaenge: %s", qPrintable(QStringList(m_port->readablePorts().keys()).join(", ")));
+	{
+		QStringList ports;
+		const auto map = m_port->readablePorts();
+		for (auto it = map.constBegin(); it != map.constEnd(); ++it) { ports << it.key() + (it.value() ? " [abonniert]" : " [NICHT abonniert]"); }
+		trigLog("Eingaenge: " + ports.join(", "));
+	}
 }
 
 
@@ -126,7 +192,11 @@ void MidiTriggerMap::subscribeAllPorts()
 	const MidiPort::Map ports = m_port->readablePorts();
 	for (auto it = ports.constBegin(); it != ports.constEnd(); ++it)
 	{
-		if (!it.value()) { m_port->subscribeReadablePort(it.key(), true); }
+		if (!it.value())
+		{
+			m_port->subscribeReadablePort(it.key(), true);
+			trigLog("Eingang abonniert: '" + it.key() + "'");
+		}
 	}
 }
 
@@ -273,6 +343,7 @@ bool MidiTriggerMap::triggerKey(int key)
 			if (e.key == key) { ids.push_back(e.id); }
 		}
 	}
+	trigLog(QString("TASTE %1 -> %2 Treffer").arg(keyName(key)).arg(ids.size()));
 	for (const int id : ids) { toggle(id); }
 	return !ids.empty();
 }
@@ -305,6 +376,21 @@ void MidiTriggerMap::watch(BoolModel* target)
 {
 	// a deleted track / mixer channel removes its trigger (no dangling entries)
 	connect(target, &QObject::destroyed, this, &MidiTriggerMap::removeTarget, Qt::UniqueConnection);
+
+	// Custom: log every change of this mute button, whoever made it
+	if (m_logWatched.contains(target)) { return; }
+	m_logWatched.insert(target);
+	connect(target, &QObject::destroyed, this, [this, target] { m_logWatched.remove(target); });
+	const auto last = std::make_shared<int>(target->value() ? 1 : 0);
+	connect(target, &Model::dataChanged, this, [this, target, last] {
+		const int v = target->value() ? 1 : 0;
+		if (v == *last) { return; }
+		*last = v;
+		const bool gui = QThread::currentThread() == QCoreApplication::instance()->thread();
+		trigLog(QString("MUTE  '%1' -> %2  (%3)").arg(gui ? targetName(target) : QString("?"))
+			.arg(v ? "stumm" : "an")
+			.arg(m_inToggle ? "durch Trigger" : gui ? "andere Quelle: Maus/Solo/Gruppe/Sync" : "Audio-Thread: Automation"));
+	}, Qt::DirectConnection);
 }
 
 
@@ -397,7 +483,13 @@ void MidiTriggerMap::clear()
 void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cnt_t)
 {
 	// MIDI thread
-	if (event.type() != MidiControlChange) { return; }
+	const auto type = event.type();
+	if (type == MidiSync || type == MidiActiveSensing || type == MidiTick) { return; } // clock spam
+	{
+		MidiClient* client = Engine::audioEngine()->midiClient();
+		trigLog("EIN   " + eventText(event) + "  von '" + (client ? client->sourcePortName(event) : QString()) + "'");
+	}
+	if (type != MidiControlChange) { return; }
 
 	const int channel = event.channel();
 	const int controller = event.controllerNumber();
@@ -417,6 +509,7 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 		// release is ignored (released quickly, or the CC was already seen as momentary).
 		// Repeated equal states (same CC from two ports, knob moving within 1..127) do nothing.
 		const std::size_t slot = channel * MidiControllerCount + controller;
+		const int previous = last == UnknownValue ? -1 : last;
 		pressed = value >= PressThreshold && (last == UnknownValue || last < PressThreshold);
 		released = value < PressThreshold && (last == UnknownValue || last >= PressThreshold);
 		last = value;
@@ -424,13 +517,26 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 		if (pressed) { m_pressTimes[slot] = nowMs(); }
 		if (released)
 		{
-			if (nowMs() - m_pressTimes[slot] < MomentaryReleaseMs) { m_momentary[slot] = true; }
-			if (m_momentary[slot]) { return; }
+			const auto held = nowMs() - m_pressTimes[slot];
+			if (held < MomentaryReleaseMs && !m_momentary[slot])
+			{
+				m_momentary[slot] = true;
+				trigLog(QString("      -> Pad gilt ab jetzt als Momentary (0 nach %1 ms)").arg(held));
+			}
+			if (m_momentary[slot])
+			{
+				trigLog(QString("      -> ignoriert: Loslassen eines Momentary-Pads (%1 ms gehalten)").arg(held));
+				return;
+			}
 		}
 
-		if (!pressed && !released) { return; }
+		if (!pressed && !released)
+		{
+			trigLog(QString("      -> ignoriert: Zustand unveraendert (vorher %1)").arg(previous));
+			return;
+		}
 		// learning: only a press counts
-		if (m_learning && !pressed) { return; }
+		if (m_learning && !pressed) { trigLog("      -> ignoriert: Lernmodus, nur Werte > 0"); return; }
 
 		if (!m_learning)
 		{
@@ -442,6 +548,15 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 					needDevice = needDevice || !e.device.isEmpty();
 				}
 			}
+		}
+		{
+			QStringList names;
+			for (const auto& e : m_entries)
+			{
+				if (std::ranges::find(fire, e.id) != fire.end()) { names << QString("id=%1").arg(e.id); }
+			}
+			trigLog(QString("      -> Druck (%1): %2 Treffer %3%4").arg(pressed ? "an" : "aus").arg(fire.size())
+				.arg(names.join(" ")).arg(m_learning ? " [Lernmodus]" : ""));
 		}
 		// Custom: diagnosis in logs/lmms-session.log (one line per state change, not per knob movement)
 		qInfo("MIDI-Trigger: CC ch=%d cc=%d wert=%d (%s) -> %d Treffer (learning=%d, eintraege=%d)",
@@ -472,14 +587,18 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 				// Alt held: the GUI selects the target (focus in the mixer, clip variants) instead
 				if (m_selectHandler && e->target && m_selectHandler(e->target))
 				{
+					trigLog(QString("      id=%1: Strg/Alt gehalten -> nur ausgewaehlt, kein Mute").arg(id));
 					qInfo("MIDI-Trigger: id=%d von Strg/Alt-Auswahl uebernommen (kein Mute)", id);
 					return;
 				}
 				qInfo("MIDI-Trigger: id=%d umschalten (ziel=%s)", id, e->target ? "ok" : "geloescht");
+				trigLog(QString("      id=%1: schalte '%2' um (war %3)").arg(id).arg(targetName(e->target))
+					.arg(e->target ? (e->target->value() ? "stumm" : "an") : "geloescht"));
 				toggle(id);
 			}
 			else
 			{
+				trigLog(QString("      id=%1: nicht ausgeloest (Eintrag weg oder Geraet '%2' passt nicht)").arg(id).arg(device));
 				qInfo("MIDI-Trigger: id=%d nicht ausgeloest (eintrag weg oder geraet '%s' passt nicht)", id,
 					qPrintable(device));
 			}
@@ -500,7 +619,21 @@ void MidiTriggerMap::toggle(int id)
 		target = it->target;
 	}
 	// exactly what a click on the button does (journalled, solo/group logic via dataChanged)
-	if (target) { target->setValue(!target->value()); }
+	if (!target) { return; }
+	const bool before = target->value();
+	m_inToggle = true;
+	target->setValue(!before);
+	m_inToggle = false;
+	const bool after = target->value();
+	trigLog(QString("      id=%1: Ergebnis %2 -> %3%4").arg(id).arg(before ? "stumm" : "an").arg(after ? "stumm" : "an")
+		.arg(after == before ? "  !! KEINE AENDERUNG" : ""));
+	// a moment later: did something else (solo, sync, automation) change it back?
+	QTimer::singleShot(300, this, [id, target, after] {
+		if (!target) { return; }
+		const bool now = target->value();
+		trigLog(QString("      id=%1: nach 300 ms %2%3").arg(id).arg(now ? "stumm" : "an")
+			.arg(now != after ? "  !! WIEDER ZURUECKGESETZT" : " (ok)"));
+	});
 }
 
 
@@ -543,6 +676,12 @@ void MidiTriggerMap::restoreState(const QDomElement& element)
 		if (key.size() == 1) { setKey(target, key[0].unicode()); }
 	}
 	m_restoring = false;
+	for (const auto& e : entries())
+	{
+		trigLog(QString("TRIGGER id=%1 '%2': %3%4 (jetzt %5)").arg(e.id).arg(targetName(e.target)).arg(describe(e))
+			.arg(e.device.isEmpty() ? QString() : " Geraet '" + e.device + "'")
+			.arg(e.target ? (e.target->value() ? "stumm" : "an") : "-"));
+	}
 }
 
 

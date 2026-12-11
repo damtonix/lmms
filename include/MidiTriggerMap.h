@@ -24,6 +24,7 @@
 #define LMMS_MIDI_TRIGGER_MAP_H
 
 #include <QPointer>
+#include <QSet>
 #include <QString>
 
 #include <array>
@@ -153,6 +154,8 @@ private:
 	std::array<bool, 16 * 128> m_momentary{}; //!< Custom: CC seen as momentary pad (sends 0 on release)
 	std::atomic<bool> m_learning{false};
 	bool m_keysEnabled = true;
+	bool m_inToggle = false; //!< Custom: for the log (change made by a trigger)
+	QSet<const QObject*> m_logWatched; //!< Custom: mute buttons whose changes are logged
 	std::unique_ptr<MidiPort> m_port;
 	std::function<bool(BoolModel*)> m_selectHandler;
 };
