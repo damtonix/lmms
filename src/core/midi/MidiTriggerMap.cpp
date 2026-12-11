@@ -1,5 +1,5 @@
 /*
- * MidiTriggerMap.cpp - Custom (PtH-LMMS): MIDI CC messages as toggles for mute buttons
+ * MidiTriggerMap.cpp - Custom (PtH-LMMS): MIDI CC values (0 = mute, > 0 = unmute) and keys (toggle) for mute buttons
  *
  * This file is part of LMMS - https://lmms.io
  *
@@ -44,6 +44,7 @@ namespace
 {
 
 constexpr unsigned char PressThreshold = 1; // any value > 0 counts as pressed (soft pad hits too)
+constexpr unsigned char UnknownValue = 255; // no value seen yet on this (channel, CC)
 
 const char* kindName(MidiTriggerMap::TargetKind kind)
 {
@@ -90,6 +91,7 @@ MidiTriggerMap* MidiTriggerMap::instance()
 MidiTriggerMap::MidiTriggerMap() :
 	Model(nullptr, tr("MIDI-Trigger"))
 {
+	m_lastValues.fill(UnknownValue); // Custom: the first value of a CC always sets the state
 	MidiClient* client = Engine::audioEngine()->midiClient();
 	if (client == nullptr) { return; }
 
@@ -394,15 +396,21 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 	const auto value = static_cast<unsigned char>(std::min<int>(event.controllerValue(), 127));
 
 	std::vector<int> fire;
-	bool rising = false;
+	bool pressed = false; // state change to > 0 (unmute) ...
+	bool released = false; // ... or to 0 (mute)
 	bool needDevice = false;
 	{
 		const auto lock = std::lock_guard{m_mutex};
 		auto& last = m_lastValues[channel * MidiControllerCount + controller];
-		rising = last < PressThreshold && value >= PressThreshold;
-		last = value; // a release (value 0) only re-arms the trigger
+		// Custom: the value sets the state: 0 = mute, > 0 = unmute. Fires only when the state changes
+		// (a knob moving between 1 and 127 does nothing); the first value seen always fires.
+		pressed = value >= PressThreshold && (last == UnknownValue || last < PressThreshold);
+		released = value < PressThreshold && (last == UnknownValue || last >= PressThreshold);
+		last = value;
 
-		if (!rising) { return; }
+		if (!pressed && !released) { return; }
+		// learning: only a press counts
+		if (m_learning && !pressed) { return; }
 
 		if (!m_learning)
 		{
@@ -415,10 +423,10 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 				}
 			}
 		}
-		// Custom: diagnosis in logs/lmms-session.log (one line per pad press, not per knob movement)
-		qInfo("MIDI-Trigger: CC gedrueckt ch=%d cc=%d wert=%d -> %d Treffer (learning=%d, eintraege=%d)",
-			channel + 1, controller, value, static_cast<int>(fire.size()), m_learning ? 1 : 0,
-			static_cast<int>(m_entries.size()));
+		// Custom: diagnosis in logs/lmms-session.log (one line per state change, not per knob movement)
+		qInfo("MIDI-Trigger: CC ch=%d cc=%d wert=%d (%s) -> %d Treffer (learning=%d, eintraege=%d)",
+			channel + 1, controller, value, pressed ? "entmuten" : "muten", static_cast<int>(fire.size()),
+			m_learning ? 1 : 0, static_cast<int>(m_entries.size()));
 	}
 
 	MidiClient* client = Engine::audioEngine()->midiClient();
@@ -433,7 +441,8 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 
 	for (const int id : fire)
 	{
-		QMetaObject::invokeMethod(this, [this, id, device] {
+		const bool mute = released;
+		QMetaObject::invokeMethod(this, [this, id, device, mute] {
 			// GUI thread: check the device filter here, the entry may have changed meanwhile
 			if (const auto e = [&]() -> std::optional<Entry> {
 					const auto lock = std::lock_guard{m_mutex};
@@ -447,8 +456,8 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 					qInfo("MIDI-Trigger: id=%d von Strg/Alt-Auswahl uebernommen (kein Mute)", id);
 					return;
 				}
-				qInfo("MIDI-Trigger: id=%d schaltet um (ziel=%s)", id, e->target ? "ok" : "geloescht");
-				toggle(id);
+				qInfo("MIDI-Trigger: id=%d %s (ziel=%s)", id, mute ? "muten" : "entmuten", e->target ? "ok" : "geloescht");
+				setMuted(id, mute);
 			}
 			else
 			{
@@ -457,6 +466,22 @@ void MidiTriggerMap::processInEvent(const MidiEvent& event, const TimePos&, f_cn
 			}
 		}, Qt::QueuedConnection);
 	}
+}
+
+
+
+
+void MidiTriggerMap::setMuted(int id, bool muted)
+{
+	QPointer<BoolModel> target;
+	{
+		const auto lock = std::lock_guard{m_mutex};
+		const auto it = std::ranges::find_if(m_entries, [id](const Entry& e) { return e.id == id; });
+		if (it == m_entries.end()) { return; }
+		target = it->target;
+	}
+	// like a click on the button (journalled, solo/group logic via dataChanged), but only if it changes
+	if (target && target->value() != muted) { target->setValue(muted); }
 }
 
 

@@ -48,9 +48,9 @@ class MidiPort;
 
 
 /**
- * Maps (MIDI channel, CC number) to a mute button. Pads that only send "momentary" CC values
- * (127 when pressed, 0 when released) toggle the mute state: the trigger fires on the rising edge
- * (value goes from 0 to > 0), the release only re-arms it.
+ * Maps (MIDI channel, CC number) to a mute button. The CC value sets the state: 0 mutes, any value > 0
+ * unmutes (fires only when that state changes, so a knob moving between 1 and 127 does nothing).
+ * Key triggers (keyboard) toggle.
  *
  * Unlike a controller connection the target is not controlled permanently: a trigger does exactly
  * what a mouse click does, so the button stays usable by hand, by solo and by automation.
@@ -140,6 +140,7 @@ private:
 
 	void subscribeAllPorts();
 	void toggle(int id);
+	void setMuted(int id, bool muted); //!< CC triggers: 0 = mute, > 0 = unmute
 	void removeTarget(QObject* target);
 	void watch(BoolModel* target);
 
