@@ -388,6 +388,14 @@ bool computeDuckGains(const Track* track, const Track::DuckSettings& duck, f_cnt
 				[](double t, const Song::KickHit& hit) { return t < hit.tick; });
 			return static_cast<long>(it - hits->begin()) - 1;
 		};
+		// fast rolls: the envelopes of hits close together overlap, the deepest one wins.
+		// Only looking at the last hit made the gain jump back to 1 on every new hit (click).
+		const double lengthMs = Track::duckLengthMs(duck);
+		const long count = static_cast<long>(hits->size());
+		const auto gainOf = [&](const Song::KickHit& hit, double hitTick, double tick) {
+			const double ms = (tick - hitTick) * msPerTick + duck.lookaheadMs;
+			return Track::duckGain(duck, ms, duck.followVelocity ? hit.strength : 1.f);
+		};
 		double previous = -1e300;
 		long index = -1;
 		for (f_cnt_t f = 0; f < fpp; ++f)
@@ -398,25 +406,51 @@ bool computeDuckGains(const Track* track, const Track::DuckSettings& duck, f_cnt
 			if (f == 0 || ahead < previous) { index = lastHitBefore(ahead); }
 			else
 			{
-				while (index + 1 < static_cast<long>(hits->size()) && (*hits)[index + 1].tick <= ahead) { ++index; }
+				while (index + 1 < count && (*hits)[index + 1].tick <= ahead) { ++index; }
 			}
 			previous = ahead;
-			if (index < 0) { continue; }
-			const auto& hit = (*hits)[index];
-			const double ms = (tick - hit.tick) * msPerTick + duck.lookaheadMs;
-			gains[f] = Track::duckGain(duck, ms, duck.followVelocity ? hit.strength : 1.f);
-			any = any || gains[f] < 1.f;
+
+			float g = 1.f;
+			if (wrap > 0.0)
+			{
+				// hits of the next pattern loop whose attack already started (lookahead over the end)
+				for (long i = 0; i < count && (*hits)[i].tick + wrap <= ahead; ++i)
+				{
+					g = std::min(g, gainOf((*hits)[i], (*hits)[i].tick + wrap, tick));
+				}
+			}
+			// this loop, then (pattern mode) the previous loop, newest hit first
+			bool done = false;
+			for (int lap = 0; lap < (wrap > 0.0 ? 2 : 1) && !done; ++lap)
+			{
+				const double shift = lap * wrap;
+				for (long i = lap == 0 ? index : count - 1; i >= 0; --i)
+				{
+					const double hitTick = (*hits)[i].tick - shift;
+					if ((tick - hitTick) * msPerTick + duck.lookaheadMs >= lengthMs) { done = true; break; }
+					g = std::min(g, gainOf((*hits)[i], hitTick, tick));
+				}
+			}
+			gains[f] = g;
+			any = any || g < 1.f;
 		}
 		return any;
 	}
 
 	const double periodFrames = Track::duckRateTicks(duck.rate) * framesPerTick;
 	const double startFrame = startTick * framesPerTick + duck.lookaheadMs / msPerFrame;
+	// release longer than the grid step: the previous steps still count, the deepest one wins
+	const double lengthFrames = Track::duckLengthMs(duck) / msPerFrame;
 	for (f_cnt_t f = 0; f < fpp; ++f)
 	{
 		const double inPeriod = std::fmod(startFrame + f, periodFrames);
-		gains[f] = Track::duckGain(duck, inPeriod * msPerFrame);
-		any = any || gains[f] < 1.f;
+		float g = 1.f;
+		for (double back = inPeriod; back < lengthFrames; back += periodFrames)
+		{
+			g = std::min(g, Track::duckGain(duck, back * msPerFrame));
+		}
+		gains[f] = g;
+		any = any || g < 1.f;
 	}
 	return any;
 }

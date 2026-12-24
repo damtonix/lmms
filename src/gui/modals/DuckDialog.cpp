@@ -116,13 +116,14 @@ protected:
 		{
 			const double t = from + span * i / steps;
 			double gain = 1.0;
-			for (auto h = hits.rbegin(); h != hits.rend(); ++h)
+			// overlapping envelopes (fast rolls): the deepest one wins, same as in AudioBusHandle
+			for (const auto& h : hits)
 			{
-				if (h->tick <= t + aheadTicks)
+				if (h.tick <= t + aheadTicks)
 				{
-					gain = Track::duckGain(m_settings, (t - h->tick) * msPerTick + m_settings.lookaheadMs,
-						m_settings.followVelocity ? h->strength : 1.f);
-					break;
+					gain = std::min(gain, static_cast<double>(Track::duckGain(m_settings,
+						(t - h.tick) * msPerTick + m_settings.lookaheadMs,
+						m_settings.followVelocity ? h.strength : 1.f)));
 				}
 			}
 			const QPointF pt(r.left() + i, r.bottom() - gain * r.height());

@@ -861,6 +861,11 @@ float Track::duckGain(const DuckSettings& s, double ms, float strength)
 	return static_cast<float>(1.0 - s.depth * strength * amount);
 }
 
+double Track::duckLengthMs(const DuckSettings& s)
+{
+	return std::max(0.1f, s.attackMs) + s.holdMs + std::max(1.f, s.releaseMs);
+}
+
 
 
 

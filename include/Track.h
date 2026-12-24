@@ -138,6 +138,8 @@ public:
 	static int duckRateTicks(int rate);
 	//! gain (0..1) at the given time in ms after the attack started
 	static float duckGain(const DuckSettings& settings, double msInPeriod, float strength = 1.f);
+	//! ms from the attack start until the gain is back at 1
+	static double duckLengthMs(const DuckSettings& settings);
 	//! Custom: this track is a trigger ("Kick-Spur") for Kick-Ducking
 	bool isKickSource() const { return m_kickSource; }
 
