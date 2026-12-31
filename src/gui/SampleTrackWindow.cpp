@@ -42,6 +42,7 @@
 #include "MainWindow.h"
 #include "MixerChannelLcdSpinBox.h"
 #include "SampleTrackView.h"
+#include "Song.h"
 #include "SubWindow.h"
 #include "TrackLabelButton.h"
 

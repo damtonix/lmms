@@ -679,13 +679,13 @@ protected:
 					const double x = (clip->startPosition() - tcv->currentPosition()) * pxPerTick;
 					const double w = clip->sampleLength() * pxPerTick;
 					p.setPen(QColor(160, 205, 255));
-					const auto param = SampleThumbnailRenderer::VisualizeParameters{
+					const auto param = SampleThumbnailRenderer::VisualizationParameters{
 						.cache = clip->sampleThumbnailCache(),
 						.rect = QRectF(x, 3, w, height() - 6),
 						.amplification = clip->sample().amplification(),
 						.reversed = clip->sample().reversed()
 					};
-					SampleThumbnailRenderer::visualize(param, p);
+					SampleThumbnailRenderer::visualize(p, param);
 				}
 			}
 			p.setPen(QColor(216, 236, 255));

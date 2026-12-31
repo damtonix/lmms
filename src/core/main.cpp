@@ -111,6 +111,12 @@ static inline QString baseName(const QString& file)
 	{
 		return i.absoluteFilePath();
 	}
+	// Custom (PtH-LMMS): upstream #8729 aborted on an output file that does not exist yet ("-o out.wav");
+	// a new path is a file name, the extension comes from the format
+	if (!i.exists() && !file.endsWith('/') && !file.endsWith('\\'))
+	{
+		return i.absolutePath() + '/' + i.completeBaseName();
+	}
 	std::fprintf(stderr, "Path is not a file nor directory: `%s`\n", file.toUtf8().constData());
 	std::abort();
 }

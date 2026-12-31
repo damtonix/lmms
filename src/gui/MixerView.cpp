@@ -286,7 +286,6 @@ void MixerView::reorderChannelViews(const std::vector<int>& order)
 	m_channelAreaWidget->adjustSize();
 	m_trackChannelAreaWidget->adjustSize();
 	for (int i = 0; i < m_mixerChannelViews.size(); ++i) { updateMixerChannel(i); }
-	updateMaxChannelSelector();
 	setUpdatesEnabled(true);
 }
 
