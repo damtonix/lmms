@@ -25,6 +25,7 @@
 #ifndef LMMS_GUI_SAMPLE_TRACK_WINDOW_H
 #define LMMS_GUI_SAMPLE_TRACK_WINDOW_H
 
+#include <QPointer>
 #include <QWidget>
 
 #include "ModelView.h"
@@ -85,7 +86,7 @@ private:
 	void modelChanged() override;
 	void updateEffectRack(); //!< Custom: effects of the track's own mixer channel
 
-	SampleTrack * m_track;
+	QPointer<SampleTrack> m_track; //!< Custom: QPointer, the window outlives its track (only hidden), signals of the song reach it afterwards
 	SampleTrackView * m_stv;
 
 	// widgets on the top of an sample-track-window

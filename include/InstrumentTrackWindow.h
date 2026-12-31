@@ -25,6 +25,7 @@
 #ifndef LMMS_GUI_INSTRUMENT_TRACK_WINDOW_H
 #define LMMS_GUI_INSTRUMENT_TRACK_WINDOW_H
 
+#include <QPointer>
 #include <QWidget>
 
 #include "InstrumentTrack.h"
@@ -136,7 +137,7 @@ private:
 	QMdiSubWindow* findSubWindowInParents();
 	void updateSubWindow();
 
-	InstrumentTrack * m_track;
+	QPointer<InstrumentTrack> m_track; //!< Custom: QPointer, see SampleTrackWindow::m_track
 	InstrumentTrackView * m_itv;
 
 	// widgets on the top of an instrument-track-window
