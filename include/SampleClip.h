@@ -26,6 +26,7 @@
 #define LMMS_SAMPLE_CLIP_H
 
 #include <memory>
+
 #include "Clip.h"
 #include "Sample.h"
 
@@ -91,6 +92,9 @@ public:
 	void setFades(tick_t fadeIn, tick_t fadeOut);
 	//! gain of the fades at a position inside the clip (ticks from the clip start)
 	static float fadeGain(double posInClip, double clipLength, double fadeIn, double fadeOut);
+	QString getName() const;
+	const QString& getNameRef() const;
+	bool nameSet() const { return m_nameSet; } //!< Custom: the user gave the clip a name
 
 	SampleClip* clone() override
 	{
@@ -117,7 +121,15 @@ private:
 	tick_t m_fadeIn = 0;
 	tick_t m_fadeOut = 0;
 
+	QString m_name; //!< Display name
+	QString m_origName;
+	bool m_nameSet = false; //!< Whether m_name was set by the user
+
 	friend class gui::SampleClipView;
+
+	void resetName();
+	void setName(const QString& name);
+	void fileChanged(const QString& fileName);
 
 
 signals:

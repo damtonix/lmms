@@ -31,6 +31,9 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QGraphicsView>
+#include <QLineEdit>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +43,7 @@
 #include "AutomationEditor.h"
 #include "embed.h"
 #include "Engine.h"
+#include "FontHelper.h"
 #include "PathUtil.h"
 #include "SampleClip.h"
 #include "SampleThumbnailRenderer.h"
@@ -59,8 +63,38 @@ SampleClipView::SampleClipView( SampleClip * _clip, TrackView * _tv ) :
 	m_paintPixmap(),
 	m_paintPixmapXPosition(0)
 {
+	auto renameLineEditScene = new QGraphicsScene{};
+	m_renameLineEdit = new QLineEdit{m_clip->getName(), nullptr};
+
 	// update UI and tooltip
 	updateSample();
+
+	// Initialize renaming-related data
+	{
+		m_renameLineEdit->setFont(adjustedToPixelSize(font(), DEFAULT_FONT_SIZE));
+		m_renameLineEdit->setReadOnly(true);
+
+		m_renameLineEditView = new QGraphicsView{};
+		m_renameLineEditView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		m_renameLineEditView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		m_renameLineEditView->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+		m_renameLineEditView->setScene(renameLineEditScene);
+
+		m_renameLineEditView->setStyleSheet("background: transparent; border: 0px;");
+
+		renameLineEditScene->addWidget(m_renameLineEdit);
+
+		auto mainLayout = new QVBoxLayout{this};
+		mainLayout->setContentsMargins(0, 0, 0, 0);
+		mainLayout->setSpacing(0);
+
+		mainLayout->addWidget(m_renameLineEditView, 0, Qt::AlignTop | Qt::AlignLeft);
+
+		m_renameLineEditView->hide();
+
+		connect(m_renameLineEdit, &QLineEdit::editingFinished, this, &SampleClipView::renameFinished);
+	}
+
 
 	// track future changes of SampleClip
 	connect(m_clip, SIGNAL(sampleChanged()), this, SLOT(updateSample()));
@@ -69,6 +103,26 @@ SampleClipView::SampleClipView( SampleClip * _clip, TrackView * _tv ) :
 	connect(m_clip, &Clip::dataChanged, this, [this] { update(); });
 
 	setStyle( QApplication::style() );
+}
+
+void SampleClipView::keyPressEvent(QKeyEvent* ke)
+{
+	// Only care about key inputs if in rename process
+	if (!m_inRename) { return; }
+
+	if (ke->key() == Qt::Key_Enter || ke->key() == Qt::Key_Return)
+	{
+		renameFinished();
+	}
+	else if (ke->key() == Qt::Key_Escape)
+	{
+		m_renameCancelled = true;
+		renameFinished();
+	}
+	else
+	{
+		ke->ignore();
+	}
 }
 
 void SampleClipView::updateSample()
@@ -137,6 +191,21 @@ void SampleClipView::constructContextMenu(QMenu* cm)
 		SLOT(setAutomationGhost())
 	);
 
+	cm->addSeparator();
+
+	auto resetNameAction = cm->addAction(
+			embed::getIconPixmap("reload"),
+			tr("Reset name"),
+			this,
+			SLOT(resetClipName()));
+	resetNameAction->setEnabled(m_clip->sampleLength() != 0);
+
+	auto renameAction = cm->addAction(
+			embed::getIconPixmap("edit_rename"),
+			tr("Change name"),
+			this,
+			SLOT(renameClip()));
+	renameAction->setEnabled(m_clip->sampleLength() != 0);
 }
 
 
@@ -361,6 +430,7 @@ void SampleClipView::mouseDoubleClickEvent( QMouseEvent * )
 		if (sampleBuffer != SampleBuffer::emptyBuffer())
 		{
 			m_clip->setSampleBuffer(sampleBuffer);
+			m_clip->fileChanged(selectedAudioFile);
 		}
 	}
 	m_clip->updateLength();
@@ -447,28 +517,29 @@ void SampleClipView::paintEvent( QPaintEvent * pe )
 	float sampleLength = m_clip->sampleLength() * ppb / ticksPerBar;
 
 	const auto& sample = m_clip->m_sample;
-
 	const auto sampleRextX = static_cast<int>(offsetStart) - m_paintPixmapXPosition;
+	const auto param = SampleThumbnailRenderer::VisualizationParameters{.cache = m_clip->sampleThumbnailCache(),
+		.rect = QRect(sampleRextX, spacing, sampleLength, height() - spacing),
+		.amplification = sample.amplification(),
+		.reversed = sample.reversed()};
 
-	if (sample.sampleSize() > 0)
+	SampleThumbnailRenderer::visualize(p, param);
+
+	if (!m_inRename) // Otherwise replaced by renaming QLineEdit
 	{
-		const auto param = SampleThumbnailRenderer::VisualizeParameters{
-			.cache = m_clip->sampleThumbnailCache(),
-			.rect = QRect(sampleRextX, spacing, sampleLength, height() - spacing),
-			.amplification = sample.amplification(),
-			.reversed = sample.reversed()
-		};
-
-		SampleThumbnailRenderer::visualize(param, p);
+		// Custom (live recording): recordings (files in a "Recordings"/"Aufnahmen" folder) get no name label,
+		// unless the user named the clip
+		const QString folder = QFileInfo(m_clip->m_sample.sampleFile()).dir().dirName();
+		if (m_clip->nameSet() || (folder != "Recordings" && folder != "Aufnahmen"))
+		{
+			paintTextLabel(m_clip->getNameRef(), p);
+		}
+	}
+	else
+	{
+		m_renameLineEdit->setFixedWidth(std::min(width(), m_renameLineEditMaxWidth));
 	}
 
-	// Custom (live recording): recordings (files in a "Recordings"/"Aufnahmen" folder) get no name label
-	const QString sampleFile = m_clip->m_sample.sampleFile();
-	const QString folder = QFileInfo(sampleFile).dir().dirName();
-	if (folder != "Recordings" && folder != "Aufnahmen")
-	{
-		paintTextLabel(PathUtil::cleanName(sampleFile), p);
-	}
 	paintLinkMarker(p);
 	// Custom: on top of the label, so the handles are always reachable
 	if (!fixedClips()) { paintFades(p, c.lightness() > 110); }
@@ -553,6 +624,69 @@ void SampleClipView::setAutomationGhost()
 	aEditor->parentWidget()->show();
 	aEditor->show();
 	aEditor->setFocus();
+}
+
+
+void SampleClipView::resetClipName()
+{
+	m_clip->resetName();
+	update();
+}
+
+
+void SampleClipView::renameClip()
+{
+	m_inRename = true;
+	m_renameLineEdit->setReadOnly(false);
+
+	m_renameLineEdit->setText(m_clip->getNameRef());
+
+	QFontMetrics fontMetrics(font());
+	// Multiply width by 1.2 to give some breathing room
+	m_renameLineEditMaxWidth = fontMetrics.horizontalAdvance(m_clip->getNameRef()) * 1.2;
+
+	m_renameLineEdit->setFixedWidth(m_renameLineEditMaxWidth);
+	m_renameLineEditView->setFixedSize(m_renameLineEdit->width(), m_renameLineEdit->height());
+
+	update();
+
+	m_renameLineEditView->show();
+
+	m_renameLineEditView->setFocus();
+	m_renameLineEdit->selectAll();
+	m_renameLineEdit->setFocus();
+
+	update();
+}
+
+
+
+void SampleClipView::renameFinished()
+{
+	m_inRename = false;
+
+	m_renameLineEdit->deselect();
+	m_renameLineEdit->setReadOnly(true);
+	m_renameLineEdit->setFixedWidth(m_renameLineEdit->width());
+
+	if (!m_renameCancelled)
+	{
+		auto newName = m_renameLineEdit->text();
+
+		if (!newName.isEmpty() && m_clip->getNameRef() != newName)
+		{
+			m_clip->setName(newName);
+			m_renameLineEdit->setText(newName);
+			Engine::getSong()->setModified();
+		}
+	}
+
+	setFocus();
+	m_renameLineEditView->hide();
+
+	m_renameCancelled = false;
+
+	update();
 }
 
 } // namespace lmms::gui

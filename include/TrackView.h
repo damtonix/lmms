@@ -212,6 +212,10 @@ protected:
 	void mouseReleaseEvent(QMouseEvent* me) override;
 
 	void wheelEvent(QWheelEvent* we) override;
+	void leaveEvent(QEvent* e) override; //!< Custom
+	//! Custom (from upstream #7878): the bottom edge of the header resizes the track height
+	static constexpr int ResizeGripWidth = 5;
+	bool isOnBottomEdge(const QPoint& pos, int headerWidth) const;
 
 	//! @brief Repaint this track View.
 	//! @param pe The PaintEvent to start.

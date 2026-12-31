@@ -100,10 +100,19 @@ void sigfpeHandler(int signum)
 }
 #endif
 
-static inline QString baseName( const QString & file )
+static inline QString baseName(const QString& file)
 {
-	return QFileInfo( file ).absolutePath() + "/" +
-			QFileInfo( file ).completeBaseName();
+	const QFileInfo i{file};
+	if (i.isFile())
+	{
+		return i.absolutePath() + '/' + i.completeBaseName();
+	}
+	else if (i.isDir())
+	{
+		return i.absoluteFilePath();
+	}
+	std::fprintf(stderr, "Path is not a file nor directory: `%s`\n", file.toUtf8().constData());
+	std::abort();
 }
 
 
@@ -486,7 +495,7 @@ int main( int argc, char * * argv )
 
 
 			fileToLoad = QString::fromLocal8Bit( argv[i] );
-			renderOut = fileToLoad;
+			renderOut = baseName(fileToLoad);
 		}
 		else if( arg == "--loop" || arg == "-l" )
 		{
@@ -501,8 +510,7 @@ int main( int argc, char * * argv )
 				return usageError( "No output file specified" );
 			}
 
-
-			renderOut = QString::fromLocal8Bit( argv[i] );
+			renderOut = baseName(QString::fromLocal8Bit(argv[i]));
 		}
 		else if( arg == "--format" || arg == "-f" )
 		{
@@ -733,11 +741,7 @@ int main( int argc, char * * argv )
 
 		// when rendering multiple tracks, renderOut is a directory
 		// otherwise, it is a file, so we need to append the file extension
-		if ( !renderTracks )
-		{
-			renderOut = baseName( renderOut ) +
-				ProjectRenderer::getFileExtensionFromFormat(eff);
-		}
+		if (!renderTracks) { renderOut += ProjectRenderer::getFileExtensionFromFormat(eff); }
 
 		// create renderer
 		auto r = new RenderManager(os, eff, renderOut);
@@ -859,9 +863,9 @@ int main( int argc, char * * argv )
 			getGUI()->mainWindow()->showMaximized();
 		}
 
-		// Handle macOS-style FileOpen QEvents
+		// Handle macOS-style FileOpen QEvents, unless the user chose to recover
 		QString queuedFile = static_cast<MainApplication *>( app )->queuedFile();
-		if ( !queuedFile.isEmpty() ) {
+		if (!queuedFile.isEmpty() && fileToLoad != recoveryFile) {
 			fileToLoad = queuedFile;
 		}
 

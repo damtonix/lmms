@@ -210,6 +210,9 @@ TrackView::TrackView(Track* track, TrackContainerView* tcv)
 	resizeEvent( nullptr );
 
 	setAcceptDrops( true );
+	// Custom (from upstream #7878): hovering the bottom edge of the header shows the resize cursor
+	setMouseTracking(true);
+	m_trackSettingsWidget.setMouseTracking(true);
 	setAttribute( Qt::WA_DeleteOnClose, true );
 
 
@@ -397,7 +400,13 @@ void TrackView::mousePressEvent( QMouseEvent * me )
 	}
 	else if( me->button() == Qt::LeftButton )
 	{
-		if( me->modifiers() & Qt::ShiftModifier )
+		if (isOnBottomEdge(pos, widgetTotal))
+		{
+			// Custom (from upstream #7878): drag the bottom edge of the header to change the height
+			m_action = Action::Resize;
+			QApplication::setOverrideCursor(Qt::SizeVerCursor);
+		}
+		else if( me->modifiers() & Qt::ShiftModifier )
 		{
 			m_action = Action::Resize;
 			QCursor::setPos(mapToGlobal(QPoint(pos.x(), height())));
@@ -452,6 +461,12 @@ void TrackView::mouseMoveEvent( QMouseEvent * me )
 	{
 		resizeToHeight(pos.y());
 	}
+	else if (m_action == Action::None)
+	{
+		// Custom (from upstream #7878)
+		if (isOnBottomEdge(pos, widgetTotal)) { setCursor(Qt::SizeVerCursor); }
+		else { unsetCursor(); }
+	}
 
 	if( height() < DEFAULT_TRACK_HEIGHT )
 	{
@@ -473,11 +488,27 @@ void TrackView::mouseReleaseEvent( QMouseEvent * me )
 	QWidget::mouseReleaseEvent( me );
 }
 
+bool TrackView::isOnBottomEdge(const QPoint& pos, int headerWidth) const
+{
+	return pos.x() >= 0 && pos.x() <= headerWidth && pos.y() > height() - ResizeGripWidth && pos.y() <= height();
+}
+
+void TrackView::leaveEvent(QEvent* e)
+{
+	if (m_action == Action::None) { unsetCursor(); }
+	QWidget::leaveEvent(e);
+}
+
 void TrackView::wheelEvent(QWheelEvent* we)
 {
 	// Note: we add the values because one of them will be 0. If the alt modifier
 	// is pressed x is non-zero and otherwise y.
 	const int deltaY = we->angleDelta().x() + we->angleDelta().y();
+	if (deltaY == 0)
+	{
+		we->ignore();
+		return;
+	}
 	int const direction = deltaY < 0 ? -1 : 1;
 
 	auto const modKeys = we->modifiers();

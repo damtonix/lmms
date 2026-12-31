@@ -92,6 +92,8 @@ SampleClip::SampleClip(const SampleClip& orig) :
 	setSampleFile( "" );
 	restoreJournallingState();
 
+	if (orig.m_nameSet) { setName(orig.getName()); }
+
 	// we need to receive bpm-change-events, because then we have to
 	// change length of this Clip
 	connect(Engine::getSong(), &Song::tempoChanged, this, &SampleClip::tempoChanged, Qt::DirectConnection);
@@ -162,6 +164,16 @@ void SampleClip::setSampleBuffer(std::shared_ptr<const SampleBuffer> sb)
 	Engine::getSong()->setModified();
 }
 
+QString SampleClip::getName() const
+{
+	return m_name;
+}
+
+const QString& SampleClip::getNameRef() const
+{
+	return m_name;
+}
+
 void SampleClip::setSampleFile(const QString& sf)
 {
 	if (sf.isEmpty())
@@ -183,13 +195,15 @@ void SampleClip::setSampleFile(const QString& sf)
 		auto thumbnailCache = SampleCache::instance().fetchThumbnailCache(path);
 		if (!thumbnailCache) { return; }
 
-		// Remove any prior offset in the clip
-		setStartTimeOffset(0);
+		// Keep the trim of a manually resized clip
+		if (getAutoResize()) { setStartTimeOffset(0); }
 
 		m_missingSampleFile.clear();
 		m_sample = Sample{std::move(buffer)};
 		m_sampleThumbnailCache = std::move(thumbnailCache);
 		updateLength();
+
+		fileChanged(m_sample.sampleFile());
 	}
 
 	emit sampleChanged();
@@ -338,6 +352,11 @@ void SampleClip::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	if (m_fadeIn > 0) { _this.setAttribute("fadein", m_fadeIn); }
 	if (m_fadeOut > 0) { _this.setAttribute("fadeout", m_fadeOut); }
 	// TODO: start- and end-frame
+
+	if (m_nameSet) // Only if it's changed from the filename
+	{
+		_this.setAttribute("name", m_name);
+	}
 }
 
 
@@ -373,7 +392,20 @@ void SampleClip::loadSettings( const QDomElement & _this )
 	changeLength( _this.attribute( "len" ).toInt() );
 	setMuted( _this.attribute( "muted" ).toInt() );
 	setStartTimeOffset( _this.attribute( "off" ).toInt() );
-	setAutoResize(_this.attribute("autoresize", "1").toInt());
+
+	/* Check if the clip has a user-defined length/offset to determine if we CAN enable autoresize.
+	 *
+	 * Fixes this bug:
+	 * setAutoResize(true) does NOT immediatly change the length of the clip. If updateLength() is called later,
+	 * like during a tempo change, the clip length will reset then. This happens on old projects that have no autoresize
+	 * value, or projects that have been saved with an incorrect autoresize=1.
+	 *
+	 * TODO correct bug fix:
+	 * Perform length check in getAutoResize() instead, and have setAutoResize() actually change the clip length.
+	 * Though, this opens a can of compatibility worms when it comes to the Pattern editor...
+	 */
+	bool hasDefaultLength = startTimeOffset() == 0 && length() == sampleLength();
+	setAutoResize(hasDefaultLength ? _this.attribute("autoresize", "1").toInt() : false);
 
 	if (_this.hasAttribute("color"))
 	{
@@ -389,6 +421,10 @@ void SampleClip::loadSettings( const QDomElement & _this )
 	}
 	setLinkId(_this.attribute("link"));
 	setFades(_this.attribute("fadein", "0").toInt(), _this.attribute("fadeout", "0").toInt());
+	if (_this.hasAttribute("name"))
+	{
+		setName(_this.attribute("name"));
+	}
 }
 
 
@@ -431,6 +467,33 @@ float SampleClip::fadeGain(double posInClip, double clipLength, double fadeIn, d
 gui::ClipView * SampleClip::createView( gui::TrackView * _tv )
 {
 	return new gui::SampleClipView( this, _tv );
+}
+
+
+
+void SampleClip::resetName()
+{
+	m_name = m_origName;
+	m_nameSet = false;
+}
+
+
+void SampleClip::setName(const QString& name)
+{
+	m_name = name;
+	m_nameSet = true;
+}
+
+
+
+void SampleClip::fileChanged(const QString& fileName)
+{
+	m_origName = PathUtil::cleanName(fileName);
+	if (!m_nameSet)
+	{
+		// If file changed but name already modified, keep old name. (Prefer user-set over filename)
+		m_name = m_origName;
+	}
 }
 
 
