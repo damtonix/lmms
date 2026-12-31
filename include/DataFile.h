@@ -160,15 +160,15 @@ private:
 	void findProblematicLadspaPlugins();
 	void upgrade_noHiddenAutomationTracks();
 
-	//! @brief Hoists name attributes from `<*track>`s to their parent
-	//!`<track>`
+	//! @brief Causes `<track>`s without a name attribute containing a named `<patterntrack>` to inherit that name
 	//!
-	//! Older versions of LMMS stored the name in the track type rather
-	//! than the track itself. This upgrade routine hoists those name
-	//! attributes.
+	//! Older versions of LMMS didn't name the track itself, but instead
+	//! used the assigned pattern's name. Without this upgrade routine,
+	//! loading projects saved in these old versions results in empty
+	//! pattern track names.
 	//!
 	//! @note Must be run after @ref DataFile::upgrade_bbTcoRename()
-	void upgrade_hoistTrackName();
+	void upgrade_patternTrackInheritName();
 
 	// List of all upgrade methods
 	static const std::vector<UpgradeMethod> UPGRADE_METHODS;
