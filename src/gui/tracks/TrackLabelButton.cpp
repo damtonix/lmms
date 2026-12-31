@@ -27,7 +27,6 @@
 #include "TrackLabelButton.h"
 
 #include <QMouseEvent>
-#include <QSizePolicy>
 
 #include "ConfigManager.h"
 #include "DeprecationHelper.h"
@@ -55,11 +54,17 @@ TrackLabelButton::TrackLabelButton( TrackView * _tv, QWidget * _parent ) :
 	m_renameLineEdit = new TrackRenameLineEdit( this );
 	m_renameLineEdit->hide();
 	
-	setFixedHeight(29);
-	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	if (isInCompactMode())
+	{
+		setFixedSize( 32, 29 );
+	}
+	else
+	{
+		setFixedSize( 160, 29 );
+		connect( m_renameLineEdit, SIGNAL(editingFinished()), this, SLOT(renameFinished()));
+	}
 	
 	setIconSize( QSize( 24, 24 ) );
-	connect(m_renameLineEdit, &TrackRenameLineEdit::editingFinished, this, &TrackLabelButton::renameFinished);
 	connect( m_trackView->getTrack(), SIGNAL(dataChanged()), this, SLOT(update()));
 	connect( m_trackView->getTrack(), SIGNAL(nameChanged()), this, SLOT(nameChanged()));
 }
@@ -239,9 +244,7 @@ QString TrackLabelButton::elideName( const QString &name )
 
 bool TrackLabelButton::isInCompactMode() const
 {
-	const int spacing = 16;
-	const int maxTextWidth = width() - spacing - iconSize().width();
-	return maxTextWidth < 1;
+	return ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt();
 }
 
 } // namespace lmms::gui
